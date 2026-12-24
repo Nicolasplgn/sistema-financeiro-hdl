@@ -1,7 +1,8 @@
 // Células de planilha: amarelas = o usuário digita; cinza-claro = calculadas.
 // Usadas dentro de <table className="sheet"> (estilos em src/index.css).
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { money, pct, qty, toInput, toNumber } from '../../utils/format';
+import { moveOnKey, openOnMouseDown } from '../../utils/input';
 
 const FORMATTERS = {
   money: (v) => money(v),
@@ -13,35 +14,55 @@ const FORMATTERS = {
 
 /**
  * Célula numérica editável. Mostra o valor formatado; ao clicar vira campo de
- * texto ("1.234,56" ou "12,5"). Confirma com Enter ou ao sair; Esc desfaz.
- * onCommit(numero) só é chamado se o valor mudou.
+ * texto ("1.234,56" ou "12,5"). Confirma com Enter, setas ou ao sair; Esc desfaz.
+ * onCommit(numero) só é chamado se o valor mudou. Se ele devolver uma promessa, a
+ * célula mostra o valor digitado até a gravação terminar.
  */
 export const NumberCell = ({ value, onCommit, format = 'money', disabled = false, label, className = '', min }) => {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
-  const number = value === null || value === undefined || value === '' ? null : Number(value);
+  const input = useRef(null);
+  const cancelled = useRef(false);
+  const [pending, setPending] = useState(null);
+  const lastSave = useRef(0);
+  const saved = value === null || value === undefined || value === '' ? null : Number(value);
+  const number = pending ?? saved;
+
+  // Ao abrir, o texto muda de "1.234,56" para "1234,56": só dá para selecionar depois disso.
+  useLayoutEffect(() => { if (editing) input.current.select(); }, [editing]);
+
+  const save = (next) => {
+    const saving = onCommit?.(next);
+    if (!saving?.then) return;
+    const id = ++lastSave.current;
+    setPending(next);
+    saving.finally(() => { if (id === lastSave.current) setPending(null); });
+  };
 
   const commit = () => {
     setEditing(false);
+    if (cancelled.current) { cancelled.current = false; return; }
     const next = toNumber(text);
     if (min !== undefined && next < min) return;
-    if (number === null ? text.trim() !== '' : Math.abs(next - number) > 1e-9) onCommit?.(next);
+    if (number === null ? text.trim() !== '' : Math.abs(next - number) > 1e-9) save(next);
   };
 
   return (
     <td className={`input ${className}`}>
       <input
+        ref={input}
         className="sheet-input right"
         inputMode="decimal"
         aria-label={label}
         disabled={disabled}
         value={editing ? text : number === null ? '' : FORMATTERS[format](number)}
-        onFocus={(e) => { setEditing(true); setText(toInput(number)); requestAnimationFrame(() => e.target.select()); }}
+        onMouseDown={openOnMouseDown}
+        onFocus={() => { setEditing(true); setText(toInput(number)); }}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-          if (e.key === 'Escape') { setText(toInput(number)); setEditing(false); requestAnimationFrame(() => e.target.blur()); }
+          moveOnKey(e);
+          if (e.key === 'Escape') { cancelled.current = true; e.currentTarget.blur(); }
         }}
       />
     </td>
@@ -51,6 +72,7 @@ export const NumberCell = ({ value, onCommit, format = 'money', disabled = false
 /** Célula de texto editável (nome, NCM...). onCommit(texto) ao sair, se mudou. */
 export const TextCell = ({ value, onCommit, placeholder, label, className = '', disabled = false, required = false }) => {
   const [text, setText] = useState(value ?? '');
+  const cancelled = useRef(false);
   // Valor mudou fora daqui (recarga): acompanha, sem efeito colateral.
   const [source, setSource] = useState(value);
   if (source !== value) { setSource(value); setText(value ?? ''); }
@@ -64,13 +86,16 @@ export const TextCell = ({ value, onCommit, placeholder, label, className = '', 
         value={text}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => {
+          if (cancelled.current) { cancelled.current = false; setText(value ?? ''); return; }
           const next = text.trim();
           if (required && !next) { setText(value ?? ''); return; }
           if (next !== (value ?? '')) onCommit?.(next);
         }}
+        onMouseDown={openOnMouseDown}
+        onFocus={(e) => e.target.select()}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-          if (e.key === 'Escape') { setText(value ?? ''); requestAnimationFrame(() => e.target.blur()); }
+          moveOnKey(e);
+          if (e.key === 'Escape') { cancelled.current = true; e.currentTarget.blur(); }
         }}
       />
     </td>
@@ -88,41 +113,14 @@ export const SelectCell = ({ value, onChange, children, label, className = '', d
 
 /** Célula calculada (somente leitura). */
 export const CalcCell = ({ value, format = 'money', className = '', strong = false, children, title }) => (
-  <td className={`calc text-right num whitespace-nowrap ${strong ? 'font-semibold text-ink' : ''} ${className}`} title={title}>
+  <td className={`calc text-right num whitespace-nowrap ${strong ? 'font-semibold !text-ink' : ''} ${className}`} title={title}>
     {children ?? (value === null || value === undefined ? '—' : FORMATTERS[format](Number(value)))}
   </td>
 );
 
 /** Moldura com rolagem horizontal para planilhas largas. */
 export const SheetFrame = ({ children, className = '', maxHeight }) => (
-  <div className={`overflow-auto scroll-thin rounded-lg ${className}`} style={maxHeight ? { maxHeight } : undefined}>
+  <div className={`relative overflow-auto print:overflow-visible print:!max-h-none scroll-thin rounded-[10px] border border-line bg-surface ${className}`} style={maxHeight ? { maxHeight } : undefined}>
     {children}
-  </div>
-);
-
-/**
- * Abas inferiores no estilo das planilhas do Excel.
- * items: [{ id, label, hint? }]
- */
-export const WorkbookTabs = ({ items, value, onChange }) => (
-  <div className="flex items-end gap-0.5 overflow-x-auto scroll-thin border-b border-line" role="tablist">
-    {items.map((item) => {
-      const active = item.id === value;
-      return (
-        <button
-          key={item.id}
-          role="tab"
-          aria-selected={active}
-          title={item.hint}
-          onClick={() => onChange(item.id)}
-          className={`shrink-0 px-4 h-10 text-[13px] font-medium rounded-t-lg border border-b-0 transition-colors whitespace-nowrap -mb-px ${
-            active ? 'bg-surface text-brand border-line' : 'bg-surface-2 text-ink-2 border-transparent hover:text-ink hover:bg-surface-3'
-          }`}
-          style={active ? { boxShadow: 'inset 0 2px 0 var(--brand)' } : undefined}
-        >
-          {item.label}
-        </button>
-      );
-    })}
   </div>
 );

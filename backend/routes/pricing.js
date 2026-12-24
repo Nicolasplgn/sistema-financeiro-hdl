@@ -7,49 +7,45 @@
  */
 
 const express = require('express');
-const path = require('path');
 
+const { HttpError, route, num, text } = require('../lib/http');
 const engine = require('../services/pricing/engine');
 const planilhas = require('../services/pricing/planilhas');
 const { importCadastro } = require('../services/pricing/importer');
 const {
-    createPricingService, HttpError, CHANNEL_FIELDS, PAYROLL_FIELDS, materialToItem,
+    createPricingService, CHANNEL_FIELDS, PAYROLL_FIELDS, materialToItem,
 } = require('../services/PricingService');
 
-const DEFAULT_PLANILHAS_DIR = path.join(__dirname, '..', 'markup_files');
-
-const num = (v) => {
-    const n = typeof v === 'number' ? v : parseFloat(v);
-    return Number.isFinite(n) ? n : 0;
+const FIELD_LABELS = {
+    sales_target: 'meta de venda', profit_margin_percent: 'lucro', fixed_cost_share_percent: 'custo fixo', prolabore_share_percent: 'pró-labore',
+    payroll_share_percent: 'salários', icms_out_percent: 'ICMS', difal_out_percent: 'DIFAL', pis_out_percent: 'PIS', cofins_out_percent: 'COFINS',
+    ir_csll_percent: 'IR/CSLL', commission_percent: 'comissão', marketing_percent: 'marketing', freight_percent: 'frete',
+    default_rate_percent: 'inadimplência', financial_cost_percent: 'custo financeiro', cash_discount_percent: 'desconto à vista',
+    ipi_tier1_percent: 'IPI faixa 1', ipi_tier2_percent: 'IPI faixa 2',
 };
-const text = (v, max = 255) => (v === undefined || v === null ? '' : String(v).trim().slice(0, max));
 
-module.exports = function createPricingRouter({ pool, upload, logAction = async () => {} }) {
+/** Frase para o histórico: o que mudou no rateio e para quanto. */
+const describeChange = (body, painel) => {
+    const parts = [];
+    for (const ch of body.canais ?? []) {
+        const name = painel.canais.find((c) => String(c.id) === String(ch.id))?.name ?? 'canal';
+        const fields = Object.keys(FIELD_LABELS).filter((f) => ch[f] !== undefined).map((f) => `${FIELD_LABELS[f]} ${num(ch[f]).toLocaleString('pt-BR')}`);
+        parts.push(fields.length > 0 ? `${name}: ${fields.join(', ')}` : `${name} renomeado ou reordenado`);
+    }
+    for (const p of body.produtos ?? []) {
+        const product = painel.produtos.find((x) => String(x.id) === String(p.id));
+        if (p.allocation_percent !== undefined) parts.push(`${product?.sku || product?.name || 'modelo'}: rateio ${num(p.allocation_percent).toLocaleString('pt-BR')}%`);
+    }
+    if (body.faixas_ipi?.length) parts.push('faixa de IPI alterada');
+    if (body.parametros) parts.push('parâmetros do cálculo alterados');
+    return parts.join('; ').slice(0, 900) || 'Rateio atualizado';
+};
+
+module.exports = function createPricingRouter({ pool, access, upload, logAction }) {
     const router = express.Router();
     const service = createPricingService(pool);
 
-    /** Envolve o handler: erros viram JSON com o status adequado. */
-    const route = (handler) => async (req, res) => {
-        try {
-            await handler(req, res);
-        } catch (error) {
-            const status = error.status || 500;
-            if (status >= 500) console.error('[precificação]', error);
-            res.status(status).json({ error: error.message });
-        }
-    };
-
-    /** Só o SUPER_ADMIN, o dono da empresa ou um usuário vinculado a ela. */
-    const assertCompany = async (req, companyId) => {
-        if (!companyId) throw new HttpError(400, 'Informe a empresa (companyId).');
-        const company = await service.getCompany(companyId);
-        const user = req.user || {};
-        const allowed = user.role === 'SUPER_ADMIN'
-            || String(company.owner_id) === String(user.id)
-            || (user.company_id && String(user.company_id) === String(company.id));
-        if (!allowed) throw new HttpError(403, 'Sem permissão para esta empresa.');
-        return company;
-    };
+    const assertCompany = (req, companyId) => access.assertCompany(req.user, companyId);
 
     const TABLES = new Set(['fixed_expenses', 'payroll_expenses', 'prolabore_expenses', 'sales_channels', 'materials', 'products']);
 
@@ -61,8 +57,6 @@ module.exports = function createPricingRouter({ pool, upload, logAction = async 
         await assertCompany(req, rows[0].company_id);
         return rows[0];
     };
-
-    const user = (req) => [req.user?.id, req.user?.email];
 
     // =========================================================================
     // CUSTO FIXO
@@ -96,6 +90,7 @@ module.exports = function createPricingRouter({ pool, upload, logAction = async 
     router.delete('/fixed-expenses/:id', route(async (req, res) => {
         const row = await assertRow(req, 'fixed_expenses', req.params.id);
         await pool.execute('DELETE FROM fixed_expenses WHERE id = ?', [row.id]);
+        await logAction(req.user, 'CUSTO_EXCLUIDO', `Custo fixo ${row.name} excluído.`);
         res.json({ success: true });
     }));
 
@@ -158,6 +153,7 @@ module.exports = function createPricingRouter({ pool, upload, logAction = async 
     router.delete('/payroll/:id', route(async (req, res) => {
         const row = await assertRow(req, 'payroll_expenses', req.params.id);
         await pool.execute('DELETE FROM payroll_expenses WHERE id = ?', [row.id]);
+        await logAction(req.user, 'FOLHA_EXCLUIDA', `${row.employee_name} excluído da folha.`);
         res.json({ success: true });
     }));
 
@@ -193,6 +189,7 @@ module.exports = function createPricingRouter({ pool, upload, logAction = async 
     router.delete('/prolabore/:id', route(async (req, res) => {
         const row = await assertRow(req, 'prolabore_expenses', req.params.id);
         await pool.execute('DELETE FROM prolabore_expenses WHERE id = ?', [row.id]);
+        await logAction(req.user, 'PROLABORE_EXCLUIDO', `Pró-labore de ${row.partner_name} excluído.`);
         res.json({ success: true });
     }));
 
@@ -216,7 +213,7 @@ module.exports = function createPricingRouter({ pool, upload, logAction = async 
              VALUES (?, ?, ?${CHANNEL_FIELDS.map(() => ', ?').join('')})`,
             [req.body.company_id, name, next, ...CHANNEL_FIELDS.map((f) => num(req.body[f]))],
         );
-        await logAction(...user(req), 'CANAL_CRIADO', `Canal "${name}" criado na empresa ${req.body.company_id}.`);
+        await logAction(req.user, 'CANAL_CRIADO', `Canal "${name}" criado.`);
         res.json({ success: true, id: r.insertId });
     }));
 
@@ -238,7 +235,7 @@ module.exports = function createPricingRouter({ pool, upload, logAction = async 
         const row = await assertRow(req, 'sales_channels', req.params.id);
         await pool.execute('DELETE FROM product_channel_settings WHERE channel_id = ?', [row.id]);
         await pool.execute('DELETE FROM sales_channels WHERE id = ?', [row.id]);
-        await logAction(...user(req), 'CANAL_EXCLUIDO', `Canal "${row.name}" excluído da empresa ${row.company_id}.`);
+        await logAction(req.user, 'CANAL_EXCLUIDO', `Canal "${row.name}" excluído.`);
         res.json({ success: true });
     }));
 
@@ -357,6 +354,7 @@ module.exports = function createPricingRouter({ pool, upload, logAction = async 
         await pool.execute('DELETE FROM product_boms WHERE product_id = ?', [row.id]);
         await pool.execute('DELETE FROM product_channel_settings WHERE product_id = ?', [row.id]);
         await pool.execute('DELETE FROM products WHERE id = ?', [row.id]);
+        await logAction(req.user, 'MODELO_EXCLUIDO', `Modelo ${row.sku || row.name} excluído com a ficha técnica.`);
         res.json({ success: true });
     }));
 
@@ -426,7 +424,7 @@ module.exports = function createPricingRouter({ pool, upload, logAction = async 
     router.put('/pricing/painel', route(async (req, res) => {
         await assertCompany(req, req.body.company_id);
         const painel = await service.savePainel(req.body.company_id, req.body);
-        await logAction(...user(req), 'PAINEL_RATEIO', `Painel de rateio atualizado na empresa ${req.body.company_id}.`);
+        await logAction(req.user, 'PAINEL_RATEIO', `${describeChange(req.body, painel)} em ${painel.empresa.nome}.`);
         res.json(painel);
     }));
 
@@ -459,13 +457,15 @@ module.exports = function createPricingRouter({ pool, upload, logAction = async 
             name: Buffer.from(f.originalname, 'latin1').toString('utf8'),
             content: f.buffer,
         }));
-        const dados = uploaded.length > 0 ? planilhas.parsePlanilhas(uploaded) : planilhas.readPlanilhasDir(DEFAULT_PLANILHAS_DIR);
+        // Nunca usa planilhas do servidor: elas têm a folha de uma empresa e iriam parar no cadastro de outra.
+        if (uploaded.length === 0) throw new HttpError(400, 'Escolha os arquivos CSV das planilhas.');
+        const dados = planilhas.parsePlanilhas(uploaded);
         if (!dados.painel) throw new HttpError(400, 'A planilha PAINEL não foi encontrada entre os arquivos.');
 
         const resumo = await importCadastro(pool, companyId, planilhas.toCadastro(dados), { substituir });
-        await logAction(...user(req), 'IMPORTACAO_PLANILHAS',
-            `Planilhas de markup carregadas na empresa ${companyId} (${substituir ? 'substituindo' : 'mesclando'}): ${JSON.stringify(resumo)}`);
-        res.json({ success: true, origem: uploaded.length > 0 ? 'upload' : 'markup_files', ignorados: dados.ignorados, resumo });
+        await logAction(req.user, 'IMPORTACAO_PLANILHAS',
+            `Planilhas de markup carregadas (${substituir ? 'substituindo o cadastro' : 'mesclando com o cadastro'}).`);
+        res.json({ success: true, ignorados: dados.ignorados, resumo });
     }));
 
     return router;

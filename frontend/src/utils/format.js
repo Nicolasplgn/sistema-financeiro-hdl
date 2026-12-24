@@ -19,6 +19,12 @@ export const pct = (value, digits = 2) => {
   return n === null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 };
 
+/** 12% ou 1,65% (sem zeros sobrando), para textos corridos. */
+export const pctShort = (value, max = 2) => {
+  const n = asNumber(value);
+  return n === null ? '—' : `${n.toLocaleString('pt-BR', { maximumFractionDigits: max })}%`;
+};
+
 /** 1.234,5 */
 export const qty = (value, digits = 1) => {
   const n = asNumber(value);
@@ -70,7 +76,64 @@ export const REGIME_LABEL = {
 
 /** Texto para os resultados sem preço (status devolvido pelo backend). */
 export const STATUS_LABEL = {
-  SEM_BASE: 'Sem base de rateio',
-  SEM_CUSTO: 'Sem ficha técnica',
-  INVIAVEL: 'Encargos ≥ 100%',
+  SEM_BASE: 'Falta a meta ou o rateio',
+  SEM_CUSTO: 'Falta a ficha técnica',
+  INVIAVEL: 'Encargos passam de 100%',
 };
+
+export const MONTHS_LONG = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+/** "2026-03" → "março de 2026" (ou "Março de 2026"). */
+export const monthName = (key, { capital = false, year = true } = {}) => {
+  const [y, m] = String(key ?? '').split('-').map(Number);
+  if (!y || !m) return '';
+  const text = MONTHS_LONG[m - 1] + (year ? ` de ${y}` : '');
+  return capital ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+};
+
+/** "2026-03" + 1 → "2026-04" */
+export const shiftMonth = (key, delta) => {
+  const [y, m] = key.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/** Mês atual no relógio da pessoa: "2026-12". */
+export const currentMonth = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/** R$ sem centavos, para títulos e resumos. */
+export const brl0 = (value) => brl(value, 0);
+
+const SIGLAS = new Set(['B2B', 'B2C', 'PF', 'PJ', 'PR', 'SC', 'SP', 'RS', 'RJ', 'MG', 'MT', 'MS', 'GO', 'DF', 'BA', 'CE', 'PE', 'CIF', 'FOB', 'NF']);
+
+/** "VENDAS B2B DENTRO DO PR" → "Vendas B2B dentro do PR". Só mexe em textos todos em maiúsculas. */
+export const calmCase = (text) => {
+  const value = String(text ?? '').trim();
+  if (!value || value !== value.toUpperCase()) return value;
+  const words = value.split(/\s+/).map((w) => (SIGLAS.has(w) || /\d/.test(w) ? w : w.toLowerCase()));
+  const out = words.join(' ');
+  return out.charAt(0).toUpperCase() + out.slice(1);
+};
+
+/** Nome curto do canal de venda: "Vendas B2B dentro do PR" → "B2B dentro do PR". */
+export const channelLabel = (channel) => {
+  const name = calmCase(channel?.name);
+  const short = name.replace(/^vendas\s+/i, '');
+  return short ? short.charAt(0).toUpperCase() + short.slice(1) : name;
+};
+
+/** Nome do modelo: código quando existe; senão, o nome. */
+export const modelLabel = (product) => product?.sku || product?.name || '';
+
+/** CNPJ ou CPF com pontuação; outro tamanho volta como veio. */
+export const formatDoc = (doc, empty = '–') => {
+  const n = String(doc ?? '').replace(/\D/g, '');
+  if (n.length === 14) return n.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+  if (n.length === 11) return n.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+  return doc || empty;
+};
+
+export const plural = (n, one, many) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;

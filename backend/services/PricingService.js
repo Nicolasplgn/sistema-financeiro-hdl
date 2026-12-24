@@ -6,6 +6,7 @@
  */
 
 const engine = require('./pricing/engine');
+const { HttpError, num } = require('../lib/http');
 
 const SETTINGS_FIELDS = Object.keys(engine.DEFAULT_SETTINGS);
 
@@ -21,15 +22,6 @@ const CHANNEL_FIELDS = Object.freeze([
 ]);
 
 const PAYROLL_FIELDS = Object.freeze(['base_salary', 'overtime', 'bonus', 'commission', 'transport_voucher', 'meal_voucher']);
-
-const num = (v) => {
-    const n = typeof v === 'number' ? v : parseFloat(v);
-    return Number.isFinite(n) ? n : 0;
-};
-
-class HttpError extends Error {
-    constructor(status, message) { super(message); this.status = status; }
-}
 
 /**
  * Um insumo tem UM preço sem IPI, na coluna "importado" ou na "nacional" da
@@ -383,7 +375,6 @@ function createPricingService(pool) {
 
 module.exports = {
     createPricingService,
-    HttpError,
     CHANNEL_FIELDS,
     PAYROLL_FIELDS,
     SETTINGS_FIELDS,

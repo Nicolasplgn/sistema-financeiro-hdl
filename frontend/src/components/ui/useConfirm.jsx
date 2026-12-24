@@ -31,11 +31,11 @@ export const useConfirm = () => {
       footer={(
         <>
           <Button onClick={() => close(false)}>{state?.cancelLabel || 'Cancelar'}</Button>
-          <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus>{state?.confirmLabel || 'Confirmar'}</Button>
+          <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} data-autofocus>{state?.confirmLabel || 'Confirmar'}</Button>
         </>
       )}
     >
-      <p className="text-sm text-ink-2 leading-relaxed">{state?.description}</p>
+      <p className="text-ink-2">{state?.description}</p>
     </Modal>
   );
 

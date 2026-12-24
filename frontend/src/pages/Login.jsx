@@ -1,67 +1,60 @@
 import React, { useState } from 'react';
-import { ArrowRight, Calculator, FileText, LayoutDashboard } from 'lucide-react';
-import http from '../services/http';
+import Brand from '../components/Brand';
+import http, { errorMessage } from '../services/http';
 import { Alert, Button, Field, Input } from '../components/ui';
+
+/** Desenho da marca: o dinheiro que entra e se divide, nas cores usadas em todo o sistema. */
+const FLOW = [
+  { color: 'var(--m-tax)', label: 'Impostos', grow: 14 },
+  { color: 'var(--m-buy)', label: 'Compras', grow: 28 },
+  { color: 'var(--m-cost)', label: 'Despesas', grow: 32 },
+  { color: 'var(--m-profit)', label: 'O que sobra', grow: 26 },
+];
 
 const Login = ({ onLogin }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
 
-  const handleSubmit = async (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setError('');
+    setError(null);
     try {
       const res = await http.post('/auth/login', { email, password });
-      if (res.data.user && res.data.token) onLogin(res.data);
-      else setError('O servidor respondeu sem os dados de acesso.');
+      onLogin(res.data);
     } catch (err) {
-      setError(err.response?.status === 401 ? 'E-mail ou senha incorretos.' : 'Não foi possível falar com o servidor. Verifique se o backend está rodando.');
-    } finally {
+      setError(errorMessage(err, 'Não foi possível entrar.'));
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 bg-canvas">
-      <div className="hidden lg:flex flex-col justify-between p-12 bg-sidebar text-sidebar-ink">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-brand text-white font-bold flex items-center justify-center">V</div>
-          <div>
-            <p className="font-semibold text-white">Vector Connect</p>
-            <p className="text-xs text-sidebar-ink-2">Gestão financeira</p>
+    <div className="min-h-dvh flex flex-col lg:flex-row bg-surface">
+      <div className="bg-sidebar text-white px-6 py-8 lg:p-14 lg:w-[54%] flex flex-col justify-between gap-10">
+        <Brand className="text-[24px]" />
+        <div className="max-w-[560px]">
+          <h1 className="text-[28px] leading-[1.15] sm:text-[40px] font-heavy [font-stretch:96%]">Veja para onde vai cada real vendido.</h1>
+          <div className="mt-8 hidden sm:block" aria-hidden="true">
+            <div className="flex gap-[3px] h-14">
+              {FLOW.map((f) => <span key={f.label} className="rounded-[3px]" style={{ flexGrow: f.grow, background: f.color }} />)}
+            </div>
+            <div className="flex gap-[3px] mt-2.5 text-sm text-sidebar-ink">
+              {FLOW.map((f) => <span key={f.label} style={{ flexGrow: f.grow, flexBasis: 0 }}>{f.label}</span>)}
+            </div>
           </div>
         </div>
-        <div className="space-y-6 max-w-md">
-          <h1 className="text-3xl font-semibold text-white leading-tight">Lançamentos, resultado e formação de preço no mesmo lugar.</h1>
-          <ul className="space-y-4 text-sm">
-            <li className="flex gap-3"><LayoutDashboard size={18} className="text-brand shrink-0 mt-0.5" /> Acompanhe faturamento, saídas e lucro de cada empresa ou do grupo.</li>
-            <li className="flex gap-3"><FileText size={18} className="text-brand shrink-0 mt-0.5" /> DRE mês a mês, gerada a partir dos lançamentos ou dos balancetes.</li>
-            <li className="flex gap-3"><Calculator size={18} className="text-brand shrink-0 mt-0.5" /> Planilha de preços com as mesmas abas do Excel: custos, rateio, fichas, markup e tributos.</li>
-          </ul>
-        </div>
-        <p className="text-xs text-sidebar-ink-2">© {new Date().getFullYear()} Vector Connect Enterprises</p>
+        <p className="hidden lg:block text-sm text-sidebar-ink-2">Meses, resultado e formação de preço no mesmo lugar.</p>
       </div>
 
-      <div className="flex items-center justify-center p-6">
-        <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-5">
-          <div>
-            <div className="lg:hidden w-10 h-10 rounded-lg bg-brand text-white font-bold flex items-center justify-center mb-6">V</div>
-            <h2 className="text-2xl font-semibold text-ink">Entrar</h2>
-            <p className="text-sm text-ink-2 mt-1">Use o e-mail e a senha cadastrados para você.</p>
-          </div>
+      <div className="flex-1 flex items-center justify-center px-6 py-10">
+        <form onSubmit={submit} className="w-full max-w-[360px] space-y-5">
+          <h2 className="text-2xl font-heavy">Entrar</h2>
           {error && <Alert tone="error">{error}</Alert>}
-          <Field label="E-mail">
-            <Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@empresa.com" required autoFocus />
-          </Field>
-          <Field label="Senha">
-            <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          </Field>
-          <Button type="submit" variant="primary" size="lg" className="w-full" loading={loading}>
-            Entrar <ArrowRight size={16} />
-          </Button>
+          <Field label="E-mail"><Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></Field>
+          <Field label="Senha"><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
+          <Button type="submit" variant="primary" size="lg" className="w-full" loading={loading}>Entrar</Button>
         </form>
       </div>
     </div>
