@@ -1,29 +1,48 @@
-## Sistema Financeiro Multiempresa
+# Razão Clara
 
-Arquitetura inicial para o sistema financeiro colaborativo solicitado. O objetivo é possibilitar lançamentos mensais em tempo real, geração de relatórios consolidados e exibição de gráficos para diferentes níveis de usuários.
+Controle financeiro para empresas: contas a pagar e a receber, previsão do caixa, resultado (DRE) e formação de preço, para uma ou várias empresas.
 
-### Estrutura de diretórios
+| Menu | O que faz |
+|---|---|
+| Início | O caixa de hoje, quanto vendeu, para onde foi o dinheiro e o que falta fazer |
+| Caixa | Contas a pagar e a receber, extrato, previsão de 30 a 90 dias e bancos |
+| Resultado | DRE, meses (com importação de balancete e DRE), análise com um gráfico por imposto, saúde e meta, projeções |
+| Preços | Preço por modelo e canal, custos da estrutura, rateio e fichas técnicas |
+| Cadastros | Empresas e grupos, clientes e fornecedores, categorias, histórico e usuários |
 
-- `backend/`: código do servidor (Node.js + Express). Futuramente conterá módulos como:
-  - `src/config`: variáveis ambiente, conexões (MySQL, JWT, storage).
-  - `src/modules/*`: casos de uso (empresas, grupos, usuários, lançamentos, relatórios, gráficos).
-  - `src/shared`: middlewares, helpers, tratadores de erro, providers (PDF, Chart).
-  - `tests/`: testes unitários/integrados.
-- `frontend/`: aplicação React (ou stack escolhida) com:
-  - `src/pages`: dashboards para administradores, gestores e clientes.
-  - `src/components`: inputs de lançamentos, tabelas, gráficos (Chart.js/ECharts).
-  - `src/services`: consumo da REST API e WebSockets para atualizações em tempo real.
-- `database/schema.sql`: definição do schema MySQL (empresas, grupos, usuários, lançamentos mensais e view de totalização).
+## Rodar
 
-### Visão da solução
+Precisa de Node 20 ou mais novo e MySQL 8.
 
-- **Autenticação**: JWT, passwords com hash bcrypt/argon2, refresh tokens opcional.
-- **Autorização**: middleware para perfis `ADMIN`, `MANAGER`, `CLIENT`, controlando CRUD e visualização.
-- **Lançamentos Mensais**: endpoint CRUD com validação de período, cálculo automático de faturamento, impostos, compras, despesas e lucro/prejuízo prévio.
-- **Relatórios e PDFs**: serviço dedicado que agrega dados por empresa ou grupo e gera PDF (Puppeteer/jsPDF) incluindo tabelas, percentuais e gráficos exportados.
-- **Gráficos**: endpoints que retornam datasets normalizados para pizza, colunas e linha; frontend usa Chart.js/ECharts.
-- **Tempo real**: planeja-se usar WebSockets ou SSE para refletir alterações durante reuniões.
-- **Banco de Dados**: MySQL com relacionamentos, chaves únicas por empresa+período e view auxiliar `monthly_entry_totals` para facilitar consultas acumuladas.
+1. Crie `backend/.env` com `DB_HOST`, `DB_USER`, `DB_PASSWORD` e `DB_NAME`.
+2. Instale: `npm --prefix backend install` e `npm --prefix frontend install`.
+3. Servidor (porta 4000): `npm --prefix backend start`.
+4. Tela (porta 3000): `npm --prefix frontend run dev`.
 
-Essa estrutura inicial permite evoluir incrementalmente, separando responsabilidades entre backend, frontend e banco, e mantendo o projeto organizado para futuras implementações.
+O servidor cria as tabelas que faltarem. Num banco vazio, cria também o primeiro administrador e grava a senha em `backend/.primeiro-acesso.txt` (fora do git; apague depois de entrar e trocar a senha). `ADMIN_EMAIL` e `ADMIN_PASSWORD` no `.env` definem outro.
 
+Esqueceu a senha? `node backend/trocarSenha.js` cadastra uma nova; para outra pessoa, passe o e-mail dela no fim.
+
+Para outros computadores da rede, veja `README_REDE.md`.
+
+## Conferir
+
+- Testes do servidor: `npm --prefix backend test`
+- Preços contra as planilhas do Excel, sem gravar nada: `npm --prefix backend run planilhas:conferir`
+- Tela: `npm --prefix frontend run lint` e `npm --prefix frontend run build`
+
+## De onde vem cada mês
+
+Cada mês vem de um lugar só: dos totais digitados ou importados, se houver; se não, da soma das contas do Caixa que pertencem a ele, pagas ou não. Nunca dos dois. A categoria da conta diz em que linha da DRE ela entra; empréstimo, retirada e transferência mexem no caixa, não no resultado.
+
+O balancete importado serve com qualquer plano de contas: o sistema lê os nomes dos grupos, não os números, e mostra onde cada conta entra antes de gravar. O que não dá para saber fica para a pessoa escolher; nada é gravado enquanto faltar conta. O arquivo precisa ter código, nome, débito e crédito, de um mês só.
+
+## Onde fica cada coisa
+
+- `backend/services/pricing/engine.js`: cálculo do preço, igual às planilhas de markup.
+- `backend/services/dre/engine.js`: estrutura e classificação da DRE.
+- `backend/services/finance/`: totais do mês, contas, extrato, previsão, visão do Início e saúde. Todas as telas usam os mesmos totais (`months.js` decide de onde vem cada mês).
+- `backend/services/import/`: leitura de balancete e de DRE, em Excel ou CSV.
+- `backend/services/security/`: senhas, sessão e acesso por empresa.
+- `frontend/src/pages/`: uma pasta por item do menu.
+- `frontend/src/components/Brand.jsx`: nome e marca.

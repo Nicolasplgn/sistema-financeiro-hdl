@@ -14,10 +14,8 @@
  * Valores: positivos = soma no resultado; negativos = reduzem o resultado.
  */
 
-const num = (v) => {
-    const n = typeof v === 'number' ? v : parseFloat(v);
-    return Number.isFinite(n) ? n : 0;
-};
+const { num } = require('../../lib/http');
+const { lineOf } = require('../finance/lines');
 
 /** Corrige texto UTF-8 que foi gravado como Latin-1 ("SALÃRIOS" → "SALÁRIOS"). */
 function fixMojibake(text) {
@@ -83,7 +81,10 @@ const CATEGORY_COLUMN = [
     { test: /^OUTRAS RECEITAS/, column: 'revenue_other' },
 ];
 
+/** Em que coluna do mês a conta soma. A linha escolhida na categoria manda; o nome só serve às antigas. */
 function detailColumn(detail) {
+    const line = lineOf(detail.type, detail.dre_line);
+    if (line) return line.column;
     const cat = normalize(detail.category_name || '');
     const hit = CATEGORY_COLUMN.find((c) => c.test.test(cat));
     if (hit) return hit.column;
@@ -170,16 +171,16 @@ function monthValues(entry, details) {
 
     // Despesas operacionais: detalhamento por natureza, limitado ao total lançado.
     const expensesTotal = num(e.expenses_total);
-    const expenseDetails = details.filter((d) => detailColumn(d) === 'expenses_total' && num(d.amount) > 0);
+    const expenseDetails = details.filter((d) => detailColumn(d) === 'expenses_total' && num(d.amount) !== 0);
     const detailedSum = expenseDetails.reduce((acc, d) => acc + num(d.amount), 0);
     const groups = { desp_pessoal: 0, desp_comerciais: 0, desp_administrativas: 0, desp_tributarias: 0, desp_financeiras: 0 };
     const accounts = [];
     let expenseCoverage = 0;
     if (expenseDetails.length > 0 && detailedSum <= expensesTotal + 0.01) {
         for (const d of expenseDetails) {
-            const g = classifyExpense(d.description || d.category_name);
-            groups[g.id] += num(d.amount);
-            accounts.push({ line: g.id, description: fixMojibake(d.description || d.category_name), amount: -num(d.amount) });
+            const line = groups[d.dre_line] === undefined ? classifyExpense(d.description || d.category_name).id : d.dre_line;
+            groups[line] += num(d.amount);
+            accounts.push({ line, description: fixMojibake(d.description || d.category_name), amount: -num(d.amount) });
         }
         expenseCoverage = detailedSum;
     }
@@ -192,24 +193,38 @@ function monthValues(entry, details) {
 
     // Outras receitas: separa as financeiras quando o detalhamento permite.
     const otherTotal = num(e.revenue_other);
-    const otherDetails = details.filter((d) => detailColumn(d) === 'revenue_other' && num(d.amount) > 0);
+    const otherDetails = details.filter((d) => detailColumn(d) === 'revenue_other' && num(d.amount) !== 0);
     const otherSum = otherDetails.reduce((acc, d) => acc + num(d.amount), 0);
     let finRevenue = 0;
     if (otherDetails.length > 0 && otherSum <= otherTotal + 0.01) {
         for (const d of otherDetails) {
-            const g = classifyOtherRevenue(d.description);
-            if (g.id === 'rec_financeiras') finRevenue += num(d.amount);
-            accounts.push({ line: g.id, description: fixMojibake(d.description || d.category_name), amount: num(d.amount) });
+            const line = d.dre_line || classifyOtherRevenue(d.description).id;
+            if (line === 'rec_financeiras') finRevenue += num(d.amount);
+            accounts.push({ line, description: fixMojibake(d.description || d.category_name), amount: num(d.amount) });
         }
     }
     v.rec_financeiras = finRevenue;
     v.outras_receitas = otherTotal - finRevenue;
 
     // Custo das vendas: contas do balancete, só para o detalhamento.
-    const costDetails = details.filter((d) => detailColumn(d) === 'purchases_total' && num(d.amount) > 0);
+    const costDetails = details.filter((d) => detailColumn(d) === 'purchases_total' && num(d.amount) !== 0);
     const costSum = costDetails.reduce((acc, d) => acc + num(d.amount), 0);
     if (costDetails.length > 0 && costSum <= num(e.purchases_total) + 0.01) {
         for (const d of costDetails) accounts.push({ line: 'custo_vendas', description: fixMojibake(d.description || d.category_name), amount: -num(d.amount) });
+    }
+
+    // Vendas e impostos: só com categoria que diz a linha, e só para o detalhamento.
+    // O IRPJ e o FUST guardam uma parte em outra coluna do mês; na DRE a linha é uma só.
+    const columnTotal = (c) => num(e[c]) + (c === 'tax_irpj' ? num(e.tax_additional_irpj) : c === 'tax_fust' ? num(e.tax_funtell) : 0);
+    const others = new Map();
+    for (const d of details) {
+        const column = lineOf(d.type, d.dre_line)?.column;
+        if (!column || num(d.amount) === 0 || !/^(revenue_(?!other)|tax_)/.test(column)) continue;
+        others.set(column, [...(others.get(column) ?? []), d]);
+    }
+    for (const [column, list] of others) {
+        if (list.reduce((acc, d) => acc + num(d.amount), 0) > columnTotal(column) + 0.01) continue;
+        for (const d of list) accounts.push({ line: d.dre_line, description: fixMojibake(d.description || d.category_name), amount: d.type === 'REVENUE' ? num(d.amount) : -num(d.amount) });
     }
 
     // Subtotais
@@ -321,6 +336,7 @@ module.exports = {
     monthValues,
     classifyExpense,
     classifyOtherRevenue,
+    detailColumn,
     fixMojibake,
     EXPENSE_GROUPS,
 };

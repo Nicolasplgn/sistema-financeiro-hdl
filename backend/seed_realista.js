@@ -34,7 +34,7 @@ const cleanAndSeed = async () => {
         // 2. CADASTRAR A EMPRESA FAKE (ID: 14 para bater com seus testes)
         await conn.execute(`
             INSERT INTO companies (id, name, trade_name, tax_id, tax_regime, owner_id) 
-            VALUES (14, 'VECTOR SOLUCOES DIGITAIS LTDA', 'Vector Tech Demo', '12.345.678/0001-90', 'LUCRO_REAL', 1)
+            VALUES (14, 'EMPRESA DEMONSTRACAO LTDA', 'Empresa Demonstração', '12.345.678/0001-90', 'LUCRO_REAL', 1)
         `);
         console.log("✓ Empresa Demo (ID 14) cadastrada.");
 
@@ -190,7 +190,7 @@ const cleanAndSeed = async () => {
         console.log("✓ Lançamentos Mensais (DRE de Jan a Abr/2026) criados.");
 
         await conn.query('SET FOREIGN_KEY_CHECKS = 1');
-        console.log("\n⭐️ BANCO DE DADOS VECTOR PRONTO PARA A APRESENTAÇÃO!");
+        console.log("\n⭐️ BANCO DE DADOS PRONTO PARA A APRESENTAÇÃO!");
         process.exit(0);
     } catch (e) {
         await conn.query('SET FOREIGN_KEY_CHECKS = 1');

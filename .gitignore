@@ -14,3 +14,9 @@ build/
 # Logs e Arquivos de Sistema
 *.log
 .DS_Store
+
+# Chave dos logins, gerada em cada instalação
+backend/.jwt-secret
+
+# Senha do primeiro administrador, gerada num banco vazio
+backend/.primeiro-acesso.txt

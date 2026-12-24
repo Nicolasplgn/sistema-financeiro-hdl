@@ -3,153 +3,225 @@
 @tailwind utilities;
 
 /* =============================================================================
-   TOKENS DE COR
-   Toda a interface usa estas variáveis (via classes do Tailwind: bg-surface,
-   text-ink, border-line, bg-cell-input...). O tema escuro só troca os valores.
+   CORES
+   A interface é neutra (petróleo e cinza-esverdeado). Cor forte só existe para
+   dinheiro, e cada tipo de dinheiro tem a mesma cor em todas as telas:
+   imposto, compra, despesa de venda, estrutura e lucro (--m-*).
    ============================================================================= */
 :root {
   color-scheme: light;
 
-  --canvas: #f4f6f9;        /* fundo da página */
-  --surface: #ffffff;       /* cartões, tabelas */
-  --surface-2: #f8fafc;     /* faixas, cabeçalhos de tabela, células calculadas */
-  --surface-3: #eef2f6;     /* hover, trilhas */
-  --line: #e3e8ef;
-  --line-strong: #cbd5e1;
+  --canvas: #f2f5f4;
+  --surface: #ffffff;
+  --surface-2: #f7faf9;     /* cabeçalho de tabela, célula calculada */
+  --surface-3: #eaf2ee;     /* listra das tabelas, hover */
+  --line: #d9e2df;
+  --line-strong: #b9c7c2;
 
-  --ink: #0f172a;           /* texto principal */
-  --ink-2: #475569;         /* texto secundário */
-  --ink-3: #8a97a8;         /* legendas, rótulos */
+  --ink: #12211d;
+  --ink-2: #51635d;
+  --ink-3: #6b7d77;
 
-  --brand: #2563eb;
-  --brand-hover: #1d4ed8;
-  --brand-soft: #eaf1ff;
+  /* Ação principal: a própria tinta */
+  --brand: #12211d;
+  --brand-hover: #2a3d37;
+  --brand-soft: #dfe9e5;
   --brand-ink: #ffffff;
 
-  --pos: #059669;
-  --pos-soft: #e7f7f1;
-  --neg: #dc2626;
-  --neg-soft: #fdecec;
-  --warn: #b45309;
-  --warn-soft: #fff6e0;
+  --pos: #0a7a55;
+  --pos-soft: #dcf0e7;
+  --neg: #b3261e;
+  --neg-soft: #fbe9e7;
+  --warn: #8a5a00;
+  --warn-soft: #fdf1d3;
 
-  /* Planilha: célula que o usuário digita × célula calculada */
-  --cell-input: #fffbe6;
-  --cell-input-line: #f2d675;
-  --cell-input-focus: #fff3bf;
+  --m-revenue: #3a4f48;
+  --m-tax: #d99a00;
+  --m-buy: #2a78c2;
+  --m-sell: #c2557f;
+  --m-cost: #7a5bd0;
+  --m-profit: #0c8f62;
+  --m-loss: #b3261e;
 
-  --sidebar: #0f172a;
-  --sidebar-ink: #cbd5e1;
-  --sidebar-ink-2: #64748b;
-  --sidebar-active: #1e293b;
+  /* Planilha: célula que a pessoa digita */
+  --cell-input: #fffbe8;
+  --cell-input-line: #e8d58c;
+  --cell-input-focus: #fff4c4;
 
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.06);
-  --shadow-lg: 0 20px 40px -12px rgba(15, 23, 42, 0.25);
+  /* Mês com lançamento */
+  --done: #cfe6dc;
+  --done-ink: #0a4a34;
+
+  --sidebar: #12211d;
+  --sidebar-ink: #c9d6d1;
+  --sidebar-ink-2: #8ea39b;
+  --sidebar-active: #2a3d37;
+  --sidebar-line: #263832;
+
+  --shadow-lg: 0 18px 44px -14px rgba(18, 33, 29, 0.35), 0 2px 8px rgba(18, 33, 29, 0.08);
 }
 
-[data-theme='dark'] {
-  color-scheme: dark;
+/* Só na tela: no papel valem sempre as cores claras. */
+@media screen {
+  [data-theme='dark'] {
+    color-scheme: dark;
 
-  --canvas: #0b1120;
-  --surface: #131c2e;
-  --surface-2: #182236;
-  --surface-3: #1f2b42;
-  --line: #24314a;
-  --line-strong: #334360;
+    --canvas: #0e1614;
+    --surface: #17211f;
+    --surface-2: #1b2725;
+    --surface-3: #21302d;
+    --line: #2b3b37;
+    --line-strong: #44584f;
 
-  --ink: #e8eef7;
-  --ink-2: #aab6c8;
-  --ink-3: #74839a;
+    --ink: #e6efec;
+    --ink-2: #a9bab4;
+    --ink-3: #8a9d96;
 
-  --brand: #4f8cff;
-  --brand-hover: #6b9dff;
-  --brand-soft: rgba(79, 140, 255, 0.14);
-  --brand-ink: #ffffff;
+    --brand: #e6efec;
+    --brand-hover: #ffffff;
+    --brand-soft: #2a3d37;
+    --brand-ink: #12211d;
 
-  --pos: #34d399;
-  --pos-soft: rgba(52, 211, 153, 0.12);
-  --neg: #f87171;
-  --neg-soft: rgba(248, 113, 113, 0.12);
-  --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.12);
+    --pos: #4cc598;
+    --pos-soft: #16352b;
+    --neg: #f28b82;
+    --neg-soft: #3b1f1d;
+    --warn: #e8b54a;
+    --warn-soft: #35290f;
 
-  --cell-input: #23282c;
-  --cell-input-line: #6b5d1e;
-  --cell-input-focus: #34352c;
+    --m-revenue: #a9bab4;
+    --m-tax: #c98a12;
+    --m-buy: #3d8bd6;
+    --m-sell: #cf5f8b;
+    --m-cost: #8f74e0;
+    --m-profit: #1f9e70;
+    --m-loss: #d9574c;
 
-  --sidebar: #080d18;
-  --sidebar-ink: #cbd5e1;
-  --sidebar-ink-2: #5b6b83;
-  --sidebar-active: #172036;
+    --cell-input: #262818;
+    --cell-input-line: #5a5326;
+    --cell-input-focus: #35371f;
 
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 20px 40px -12px rgba(0, 0, 0, 0.6);
+    --done: #1d4436;
+    --done-ink: #bfe6d5;
+
+    --sidebar: #0a110f;
+    --sidebar-ink: #c9d6d1;
+    --sidebar-ink-2: #7f948c;
+    --sidebar-active: #21302d;
+    --sidebar-line: #1b2725;
+
+    --shadow-lg: 0 18px 44px -14px rgba(0, 0, 0, 0.7);
+  }
 }
 
 @layer base {
   html {
-    font-size: 15px;
-    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-size: 16px;
+    font-family: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
-
   body {
     margin: 0;
     min-height: 100vh;
     background: var(--canvas);
     color: var(--ink);
+    font-size: 14px;
+    line-height: 1.5;
   }
-
   #root { min-height: 100vh; }
-
   *, *::before, *::after { box-sizing: border-box; }
 
-  /* Números alinham coluna a coluna, como na planilha */
-  .num { font-variant-numeric: tabular-nums; }
+  h1, h2, h3 { text-wrap: balance; }
+
+  /* Números alinham coluna a coluna */
+  .num, table { font-variant-numeric: tabular-nums; }
 
   input[type='number']::-webkit-inner-spin-button,
   input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-  input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
-
   ::placeholder { color: var(--ink-3); opacity: 1; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  a { color: inherit; }
+}
 
-  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
 @media print {
-  @page { size: A4 landscape; margin: 10mm; }
+  @page { size: A4 landscape; margin: 9mm; }
   html { font-size: 11px; }
-  body { background: #fff; }
-  .sheet td, .sheet th { height: auto; padding-top: 3px; padding-bottom: 3px; }
-  .sheet .sticky-col { position: static; }
+  body { background: #fff; font-size: 11px; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  h2, h3 { break-after: avoid; }
+  .text-sm, .text-xs { font-size: 10px; line-height: 1.4; }
+  tr, figure { break-inside: avoid; }
+  /* O total só no fim da tabela, e não repetido no pé de cada folha. */
+  tfoot { display: table-row-group; }
+  /* O gráfico é uma imagem com o tamanho da tela: encolhe para caber na coluna. */
+  canvas { max-width: 100% !important; height: auto !important; }
+
+  .list { min-width: 0 !important; font-size: 10px; }
+  .list th { font-size: 10px; padding: 3px 6px; }
+  .list td { padding: 3px 6px; }
+
+  .sheet { min-width: 0 !important; }
+  .sheet thead, .sheet .sticky-col { position: static; }
+  .sheet th, .sheet td, .sheet td.cell { height: auto; min-width: 0; padding: 2px 6px; font-size: 10.5px; line-height: 1.4; }
+  .sheet td button, .sheet td span { padding-block: 0; font-size: inherit; line-height: inherit; text-decoration: none; }
+  /* Ano inteiro mês a mês: 14 colunas em uma folha deitada. */
+  .sheet.dense th, .sheet.dense td, .sheet.dense td.cell { padding: 2px 4px; font-size: 8.4px; line-height: 1.6; }
 }
 
 @layer components {
-  .scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scroll-thin::-webkit-scrollbar { width: 10px; height: 10px; }
   .scroll-thin::-webkit-scrollbar-track { background: transparent; }
-  .scroll-thin::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
-  .scroll-thin::-webkit-scrollbar-thumb:hover { background: var(--ink-3); background-clip: padding-box; }
+  .scroll-thin::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+  .scroll-none { scrollbar-width: none; }
+  .scroll-none::-webkit-scrollbar { display: none; }
 
-  /* Grade de planilha */
-  .sheet { border-collapse: separate; border-spacing: 0; width: 100%; }
+  /* ---- Lista: tabela de leitura, zebrada, sem linhas verticais */
+  .list { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .list th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--ink-2); padding: 8px 12px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+  .list td { padding: 9px 12px; vertical-align: middle; }
+  .list tbody tr:nth-child(odd) { background: var(--surface-3); }
+  .list .r { text-align: right; }
+  .list tfoot td { border-top: 1px solid var(--line-strong); font-weight: 600; }
+  @media (max-width: 639px) { .list th, .list td { padding-left: 7px; padding-right: 7px; } }
+  .list tr.link { cursor: pointer; }
+  .list tr.link:hover { background: var(--brand-soft); }
+
+  /* ---- Planilha: grade com células de digitar e células calculadas */
+  .sheet { border-collapse: separate; border-spacing: 0; width: 100%; font-stretch: 92%; }
   .sheet th, .sheet td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .sheet tr > :first-child { border-left: 1px solid var(--line); }
-  .sheet thead tr:first-child > * { border-top: 1px solid var(--line); }
-  .sheet th { background: var(--surface-2); color: var(--ink-2); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; padding: 8px 10px; white-space: nowrap; }
-  .sheet td { padding: 0; height: 34px; background: var(--surface); font-size: 13px; color: var(--ink); }
+  .sheet tr > :last-child { border-right: 0; }
+  .sheet tbody tr:last-child > td { border-bottom: 0; }
+  .sheet th { background: var(--surface-2); color: var(--ink-2); font-weight: 600; font-size: 12.5px; line-height: 1.3; padding: 8px 10px; white-space: nowrap; }
+  .sheet td { padding: 0; height: 36px; background: var(--surface); font-size: 13.5px; color: var(--ink); }
   .sheet td.cell { padding: 0 10px; }
   .sheet td.calc { background: var(--surface-2); color: var(--ink-2); padding: 0 10px; }
   .sheet td.input { background: var(--cell-input); }
-  .sheet td.input:focus-within { background: var(--cell-input-focus); box-shadow: inset 0 0 0 2px var(--brand); }
-  .sheet tr.total td { background: var(--surface-3); font-weight: 700; color: var(--ink); }
-  .sheet tr.group td { background: var(--canvas); color: var(--brand); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; height: 28px; padding: 0 10px; }
-  .sheet tbody tr:hover td.cell, .sheet tbody tr:hover td.calc { background: var(--surface-3); }
+  .sheet td.input:hover { box-shadow: inset 0 0 0 1px var(--cell-input-line); }
+  .sheet td.input:focus-within { background: var(--cell-input-focus); box-shadow: inset 0 0 0 2px var(--ink); }
+  .sheet tr.total td { background: var(--surface-3); font-weight: 650; color: var(--ink); }
+  .sheet tr.group td { background: var(--surface); color: var(--ink); font-size: 13.5px; font-weight: 650; height: 38px; padding: 6px 10px 0; vertical-align: middle; }
   .sheet .sticky-col { position: sticky; left: 0; z-index: 1; }
   .sheet thead .sticky-col { z-index: 2; }
 
-  .sheet-input { width: 100%; height: 100%; min-height: 33px; background: transparent; border: 0; outline: none; padding: 0 10px; font: inherit; color: var(--ink); }
-  .sheet-input.right { text-align: right; font-variant-numeric: tabular-nums; }
+  .sheet-input { width: 100%; height: 100%; min-height: 35px; background: transparent; border: 0; outline: none; padding: 0 10px; font: inherit; color: var(--ink); }
+  .sheet-input.right { text-align: right; }
   .sheet-input:disabled { color: var(--ink-3); cursor: not-allowed; }
   select.sheet-input { cursor: pointer; padding-right: 4px; }
+
+  /* ---- Controle deslizante */
+  .slider { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; cursor: pointer; }
+  .slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--slider, var(--ink)) var(--fill, 0%), var(--line) var(--fill, 0%)); }
+  .slider::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--slider, var(--ink)) var(--fill, 0%), var(--line) var(--fill, 0%)); }
+  .slider::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: var(--surface); border: 5px solid var(--slider, var(--ink)); }
+  .slider::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 5px solid var(--slider, var(--ink)); }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  @keyframes slide-in { from { transform: translateX(24px); opacity: 0; } }
+  .pop { animation: rise 0.14s ease-out; }
+  .slide { animation: slide-in 0.18s ease-out; }
 }
