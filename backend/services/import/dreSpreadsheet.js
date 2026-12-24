@@ -5,7 +5,7 @@
  * (coluna "31/12/AAAA"). Só lê o arquivo; quem grava é a rota.
  */
 
-const XLSX = require('xlsx');
+const { sheetRows } = require('./sheet');
 
 const parseDreValue = (val) => {
     if (val === null || val === undefined) return 0;
@@ -91,8 +91,7 @@ function parse(buffer, filename) {
     if (ext === 'csv') {
         data = parseDreCSVToMatrix(buffer);
     } else {
-        const wb = XLSX.read(buffer, { type: 'buffer' });
-        data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+        data = sheetRows(buffer);
     }
 
     const annual = findAnnualColumn(data);

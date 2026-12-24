@@ -15,8 +15,8 @@
  * despesa e imposto = débito − crédito. Devolução e estorno saem negativos.
  */
 
-const XLSX = require('xlsx');
 const { HttpError } = require('../../lib/http');
+const { sheetRows, isExcel } = require('./sheet');
 const { LINES, lineOf } = require('../finance/lines');
 const { classifyExpense, classifyOtherRevenue, fixMojibake } = require('../dre/engine');
 
@@ -63,16 +63,12 @@ function splitText(text) {
  * biblioteca converter leria no padrão americano e trocaria "3.1.01" por data.
  */
 function rowsOf(buffer) {
-    const signature = buffer.subarray(0, 2).toString('hex');
-    let book;
-    if (signature === '504b' || signature === 'd0cf') book = XLSX.read(buffer, { type: 'buffer' });
-    else {
-        const content = decodeText(buffer);
-        if (/<Workbook\b/.test(content)) book = XLSX.read(content, { type: 'string' });
-        else if (/<table\b/i.test(content)) book = XLSX.read(content, { type: 'string', raw: true });
-        else return splitText(content);
-    }
-    return XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, defval: '', raw: true });
+    const rows = { defval: '', raw: true };
+    if (isExcel(buffer)) return sheetRows(buffer, { rows });
+    const content = decodeText(buffer);
+    if (/<Workbook\b/.test(content)) return sheetRows(content, { rows });
+    if (/<table\b/i.test(content)) return sheetRows(content, { read: { raw: true }, rows });
+    return splitText(content);
 }
 
 /** "1.234,56" | "(1.234,56)" | "1.234,56 D" | "-5,00" | 12.5 → número; null se não for valor. */
@@ -555,7 +551,7 @@ function valueIn(account, line) {
  */
 function read(buffer, filename) {
     let rows;
-    try { rows = rowsOf(buffer); } catch { fail('Não consegui abrir este arquivo. Ele é um CSV ou Excel?'); }
+    try { rows = rowsOf(buffer); } catch (e) { fail(e.status ? e.message : 'Não consegui abrir este arquivo. Ele é um CSV ou Excel?'); }
     const { month, sure } = findMonth(rows, filename);
     const col = findColumns(rows);
     const { leaves, groups } = leavesOf(readAccounts(rows, col));

@@ -8,6 +8,8 @@ const passwords = require('../services/security/passwords');
 const { createLoginGuard } = require('../services/security/loginGuard');
 
 const ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CLIENT']);
+/** A mesma pessoa, escrita do mesmo jeito: sem espaço nas pontas e em minúsculas. */
+const sameEmail = (v) => text(v, 255).normalize('NFC').toLowerCase();
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function createPublicAuthRouter({ pool, auth, logAction }) {
@@ -17,20 +19,21 @@ function createPublicAuthRouter({ pool, auth, logAction }) {
     const decoy = passwords.hash('conta-inexistente');
 
     router.post('/auth/login', route(async (req, res) => {
-        const email = text(req.body?.email, 255).toLowerCase();
-        const key = `${email}|${req.ip}`;
-        const wait = guard.blockedFor(key);
+        const email = sameEmail(req.body?.email);
+        const wait = guard.enter(email, req.ip);
         if (wait > 0) throw new HttpError(429, `Muitas tentativas seguidas. Espere ${wait} min e tente de novo.`);
 
-        const [rows] = await pool.execute('SELECT * FROM users WHERE email = ?', [email]);
-        const user = rows[0];
-        const ok = await passwords.verify(req.body?.password, user?.password_hash ?? await decoy);
-        if (!user || !ok) {
-            guard.fail(key);
-            throw new HttpError(401, 'E-mail ou senha incorretos.');
-        }
+        let user;
+        let ok;
+        try {
+            const [rows] = await pool.execute('SELECT * FROM users WHERE email = ?', [email]);
+            // O banco ignora acentos ("ádmin" acha "admin"): cada variação teria a própria conta de tentativas.
+            user = rows.find((r) => sameEmail(r.email) === email);
+            ok = await passwords.verify(req.body?.password, user?.password_hash ?? await decoy);
+        } catch (e) { guard.undo(email, req.ip); throw e; }
+        if (!user || !ok) throw new HttpError(401, 'E-mail ou senha incorretos.');
+        guard.success(email, req.ip);
         if (Number(user.is_active) === 0) throw new HttpError(403, 'Este acesso está desativado. Fale com o administrador.');
-        guard.success(key);
         await logAction(user, 'LOGIN', 'Entrou no sistema.');
         res.json({ user: auth.publicUser(user), token: auth.sign(user) });
     }));

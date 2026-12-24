@@ -12,6 +12,7 @@ const { fixMojibake } = require('../services/dre/engine');
 const { lineOf } = require('../services/finance/lines');
 const balancete = require('../services/import/balancete');
 const dreSpreadsheet = require('../services/import/dreSpreadsheet');
+const { readFile } = require('../services/import/reader');
 
 /** Colunas de valor do mês. Tudo que grava um lançamento passa por esta lista. */
 const VALUE_COLUMNS = Object.freeze([
@@ -236,7 +237,7 @@ module.exports = function createEntriesRouter({ pool, access, upload, logAction 
         const company = await access.assertCompany(req.user, req.body.companyId);
         const file = fileOf(req);
         let data;
-        try { data = dreSpreadsheet.parse(file.buffer, file.name); } catch { throw new HttpError(400, 'Não consegui abrir este arquivo. Ele é um Excel ou CSV?'); }
+        try { data = await readFile('dre', file.buffer, file.name); } catch (e) { throw e.status ? e : new HttpError(400, 'Não consegui abrir este arquivo. Ele é um Excel ou CSV?'); }
         if (data.months.length === 0) throw new HttpError(400, 'Não reconheci nenhuma conta de DRE neste arquivo. Confira se é a DRE em Excel ou CSV.');
         await assertCanOverwrite(company.id, data.months.map((m) => m.period), isConfirmed(req.body.confirm));
 
@@ -260,7 +261,7 @@ module.exports = function createEntriesRouter({ pool, access, upload, logAction 
     router.post('/import/balancete/ler', upload.single('file'), route(async (req, res) => {
         const company = await access.assertCompany(req.user, req.body.companyId);
         const file = fileOf(req);
-        const { cnpj, avisos, ...reading } = balancete.read(file.buffer, file.name);
+        const { cnpj, avisos, ...reading } = await readFile('balancete', file.buffer, file.name);
         const own = digits(company.tax_id);
         const other = cnpj && own.length === 14 && digits(cnpj) !== own;
         res.json({ ...reading, avisos: other ? [`O arquivo é do CNPJ ${cnpj}, diferente do cadastro de ${company.name}.`, ...avisos] : avisos });
@@ -276,7 +277,7 @@ module.exports = function createEntriesRouter({ pool, access, upload, logAction 
         let choices;
         try { choices = JSON.parse(req.body.escolhas || '{}'); } catch { choices = null; }
         if (!choices || typeof choices !== 'object' || Array.isArray(choices)) throw new HttpError(400, 'Não entendi as escolhas das contas. Leia o arquivo de novo.');
-        const reading = balancete.read(file.buffer, file.name);
+        const reading = await readFile('balancete', file.buffer, file.name);
         const month = req.body.period ? monthKey(req.body.period) : reading.mes_certo ? reading.mes : null;
         if (!month) throw new HttpError(400, 'O arquivo não diz de que mês ele é. Escolha o mês.');
         const { columns, details } = balancete.resolve(reading, choices);
