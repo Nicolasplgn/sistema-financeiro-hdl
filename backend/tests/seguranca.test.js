@@ -43,11 +43,49 @@ test('senhas antigas em texto puro viram hash e continuam valendo', async () => 
 test('tentativas de login: bloqueia depois do limite e libera com o tempo', () => {
     let now = 0;
     const guard = createLoginGuard({ max: 3, windowMs: 60000, now: () => now });
-    for (let i = 0; i < 3; i++) { assert.equal(guard.blockedFor('a'), 0); guard.fail('a'); }
-    assert.equal(guard.blockedFor('a'), 1);
-    assert.equal(guard.blockedFor('b'), 0, 'outra pessoa não é afetada');
+    for (let i = 0; i < 3; i++) assert.equal(guard.enter('a', '1'), 0);
+    assert.equal(guard.enter('a', '1'), 1);
+    assert.equal(guard.enter('b', '1'), 0, 'outra pessoa não é afetada');
     now = 60001;
-    assert.equal(guard.blockedFor('a'), 0);
+    assert.equal(guard.enter('a', '1'), 0);
+});
+
+test('tentativas de login: acertar zera, falha do servidor não conta', () => {
+    const guard = createLoginGuard({ max: 3, maxPerAddress: 4 });
+    for (let i = 0; i < 20; i++) { assert.equal(guard.enter('a', '1'), 0); guard.success('a', '1'); }
+    for (let i = 0; i < 20; i++) { assert.equal(guard.enter('a', '1'), 0); guard.undo('a', '1'); }
+});
+
+test('tentativas de login: um endereço não testa a mesma senha em muitas contas', () => {
+    const guard = createLoginGuard({ max: 3, maxPerAddress: 10 });
+    const passed = Array.from({ length: 30 }, (_, i) => guard.enter(`conta${i}`, '1')).filter((w) => w === 0).length;
+    assert.equal(passed, 10);
+    assert.equal(guard.enter('conta1', '2'), 0, 'outro endereço continua entrando');
+});
+
+test('tentativas de login: encher a memória não solta quem está bloqueado', () => {
+    const guard = createLoginGuard({ max: 3, maxKeys: 50 });
+    for (let i = 0; i < 4; i++) guard.enter('alvo', '1');
+    for (let i = 0; i < 500; i++) guard.enter(`x${i}`, `ip${i}`);
+    assert.ok(guard.enter('alvo', '1') > 0);
+});
+
+test('login: várias tentativas ao mesmo tempo e variações do e-mail não passam do limite', async (t) => {
+    const user = { id: 5, full_name: 'Fulano', email: 'admin@x.test', role: 'ADMIN', is_active: 1, password_hash: await passwords.hash('senha-de-teste') };
+    // Como o banco de verdade: acha "admin" também para "ádmin".
+    const plain = (v) => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const answer = async (sql, args) => (/FROM users WHERE email = \?/.test(sql) ? [plain(args[0]) === user.email ? [user] : []] : [{}]);
+    const pool = { query: answer, execute: answer };
+    const server = createApp({ pool, secret: 'chave-de-teste-com-mais-de-32-letras' }).listen(0);
+    t.after(() => server.close());
+    const login = async (email, password) => (await fetch(`http://127.0.0.1:${server.address().port}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) })).status;
+
+    assert.equal(await login(' Admin@X.test ', 'senha-de-teste'), 200);
+    assert.equal(await login('ádmin@x.test', 'senha-de-teste'), 401, 'a variação não entra nem com a senha certa');
+    const statuses = await Promise.all(Array.from({ length: 25 }, () => login('admin@x.test', 'errada')));
+    assert.equal(statuses.filter((s) => s === 401).length, 8);
+    assert.equal(statuses.filter((s) => s === 429).length, 17);
+    assert.equal(await login('admin@x.test', 'senha-de-teste'), 429);
 });
 
 test('acesso à empresa: administrador, dono ou vinculado', () => {
