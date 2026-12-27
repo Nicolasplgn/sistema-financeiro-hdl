@@ -119,13 +119,25 @@ module.exports = function createRegistryRouter({ pool, access, logAction }) {
         await pool.query("UPDATE users SET company_id = ?, role = ? WHERE id = ?", [company.id, total > 0 ? 'ADMIN' : 'MANAGER', owner.id]);
     };
 
+    /**
+     * A empresa saiu de um escritório. Quem a cadastrou por ele não pode virar dono: sem escritório,
+     * o dono vê tudo. Só continua dono quem é o próprio cliente; senão, fica com o administrador do sistema.
+     */
+    const ownerAfterLeaving = async (company, nextOffice, adminId) => {
+        const [[client]] = await pool.query('SELECT id FROM users WHERE id = ? AND company_id = ? AND office_id IS NULL', [company.owner_id, company.id]);
+        return client ? client.id : nextOffice ? null : adminId;
+    };
+
     router.put('/companies/:id', route(async (req, res) => {
         const company = await access.assertManage(req.user, req.params.id);
         const values = { ...await companyValues(req.user, req.body, company, loadGroup), ...extraValues(req.user, req.body, company) };
         if (isAdmin(req.user) && req.body.office_id !== undefined) {
             values.office_id = idOrNull(req.body.office_id);
             if (values.office_id && !(await pool.query('SELECT id FROM offices WHERE id = ?', [values.office_id]))[0].length) throw new HttpError(400, 'Escritório não encontrado.');
-            if (String(values.office_id) !== String(company.office_id ?? null)) values.group_id = null;
+            if (String(values.office_id) !== String(company.office_id ?? null)) {
+                values.group_id = null;
+                if (company.office_id) values.owner_id = await ownerAfterLeaving(company, values.office_id, req.user.id);
+            }
         }
         await assertNewCnpj(pool, { ...company, ...values }, company.id);
         await pool.query('UPDATE companies SET ? WHERE id = ?', [values, company.id]);

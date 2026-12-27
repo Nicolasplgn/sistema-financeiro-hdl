@@ -136,6 +136,7 @@ module.exports = function createOfficeRouter({ pool, access, logAction }) {
         if (same(person.id, req.user.id) && (!active || kindId !== 'ADMIN')) throw new HttpError(409, 'Você não pode tirar o próprio acesso de administrador.');
         if (kindId !== 'ADMIN' || !active) await assertNotLastAdmin(office, person);
         const companyId = await readCompany(office, kind, req.body.company_id === undefined ? person.company_id : req.body.company_id);
+        if (!active) await links.revoke(person.id);
         await pool.execute('UPDATE users SET full_name = ?, role = ?, company_id = ?, office_id = ?, is_active = ? WHERE id = ?',
             [text(req.body.full_name, 150) || person.full_name, kind.role, companyId, kind.team ? office.id : null, active ? 1 : 0, person.id]);
         await logAction(req.user, 'ACESSO_ALTERADO', `Acesso de ${person.full_name} alterado (${kind.label}${active ? '' : ', desativado'}).`, { officeId: office.id });
@@ -158,7 +159,7 @@ module.exports = function createOfficeRouter({ pool, access, logAction }) {
         await assertNotLastAdmin(office, person);
         // As empresas são do escritório: quem cadastrou sai, elas ficam.
         await pool.execute('UPDATE companies SET owner_id = NULL WHERE owner_id = ? AND office_id = ?', [person.id, office.id]);
-        await pool.execute('DELETE FROM access_links WHERE user_id = ?', [person.id]);
+        await links.revoke(person.id);
         await pool.execute('DELETE FROM users WHERE id = ?', [person.id]);
         await logAction(req.user, 'ACESSO_EXCLUIDO', `Acesso de ${person.full_name} excluído.`, { officeId: office.id });
         res.json({ success: true });

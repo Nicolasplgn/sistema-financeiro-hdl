@@ -15,10 +15,11 @@ const { todayKey } = require('../../lib/dates');
 const { REGIMES, SYSTEMS, companyValues, assertNewCnpj, roomFor, createCompany } = require('../companies');
 const { canManage, isAdmin, isStaff } = require('../security/access');
 const { materialToItem } = require('../PricingService');
-const { key } = require('./engine');
+const { key, lookup } = require('./engine');
 
 const options = (map) => Object.entries(map).map(([value, label]) => ({ value, label }));
-const byName = (field) => (values, existing) => existing.filter((e) => key(e.values[field]) === key(values[field]));
+const byName = (field) => (values, existing) => lookup(existing, field, (e) => key(e.values[field]), key(values[field]));
+const byCnpj = (values, existing) => lookup(existing, 'cnpj', (e) => cnpjKey(e.values.tax_id), cnpjKey(values.tax_id));
 const rowsOf = async (conn, sql, values) => (await conn.query(sql, values))[0];
 const day = (v) => (v ? String(v).slice(0, 10) : undefined);
 const blank = (v) => (v === null || v === '' ? undefined : v);
@@ -47,7 +48,7 @@ const empresas = {
             id: c.id, row: c,
             values: { name: c.name, trade_name: blank(c.trade_name), tax_id: blank(c.tax_id), tax_regime: c.tax_regime ?? undefined, accounting_system: blank(c.accounting_system) },
         })),
-        match: (values, existing) => (values.tax_id ? existing.filter((e) => cnpjKey(e.values.tax_id) === cnpjKey(values.tax_id)) : byName('name')(values, existing)),
+        match: (values, existing) => (values.tax_id ? byCnpj(values, existing) : byName('name')(values, existing)),
         unique: (v) => (v.tax_id ? cnpjKey(v.tax_id) : key(v.name)),
         label: (v) => v.name,
         check: (ctx, { current, values }, state) => {
@@ -87,7 +88,7 @@ const parceiros = {
         load: async ({ conn, company }) => (await rowsOf(conn, 'SELECT * FROM partners WHERE company_id = ? ORDER BY name', [company.id]))
             .map((p) => ({ id: p.id, values: { name: p.name, type: p.type, tax_id: blank(p.tax_id), phone: blank(p.phone), email: blank(p.email) } })),
         match: (values, existing) => {
-            const same = values.tax_id ? existing.filter((e) => cnpjKey(e.values.tax_id) === cnpjKey(values.tax_id)) : [];
+            const same = values.tax_id ? byCnpj(values, existing) : [];
             // Mesmo nome com outro CNPJ é outra unidade; sem CNPJ no sistema, é o mesmo cadastro para completar.
             return same.length > 0 ? same : byName('name')(values, existing).filter((e) => !values.tax_id || !e.values.tax_id);
         },
@@ -172,9 +173,22 @@ function payrollRow(v, changes, settings) {
 
 // ------------------------------------------------------------------ materiais e fichas técnicas
 
-/** Acha por nome entre os cadastrados e os que esta mesma planilha cria. */
-const refer = (list, value, what) => {
-    const found = list.filter((x) => x.names.includes(key(value)));
+/** Nomes que levam a cada cadastro, inclusive aos que esta mesma planilha cria (`ref.id` chega quando a linha é gravada). */
+const nameIndex = () => {
+    const names = new Map();
+    const ids = new Map();
+    const lines = new Map();
+    const point = (ref, name) => { if (names.has(name)) names.get(name).add(ref); else names.set(name, new Set([ref])); };
+    return {
+        add: (id, list) => { const ref = { id }; ids.set(String(id), ref); list.forEach((n) => point(ref, n)); },
+        addLine: (line, list) => { const ref = {}; lines.set(line, ref); list.forEach((n) => point(ref, n)); },
+        also: (id, name) => { const ref = ids.get(String(id)); if (ref) point(ref, name); },
+        saved: (line, id) => { lines.get(line).id = id; },
+        find: (name) => [...(names.get(name) ?? [])],
+    };
+};
+const refer = (index, value, what) => {
+    const found = index.find(key(value));
     if (found.length === 0) return { error: `${what} "${text(value, 60)}" não está no sistema nem na aba dele.` };
     if (found.length > 1) return { error: `Há mais de um ${what.toLowerCase()} chamado "${text(value, 60)}". Dê nomes diferentes antes.` };
     return { ref: found[0] };
@@ -182,7 +196,7 @@ const refer = (list, value, what) => {
 
 const fichas = {
     id: 'fichas', label: 'Materiais e fichas técnicas', scope: 'company', extra: 'precos', about: 'Os materiais com preço, os produtos e quanto vai de cada material em um produto.',
-    prepare: async () => ({ materials: [], products: [] }),
+    prepare: async () => ({ materials: nameIndex(), products: nameIndex() }),
     tabs: [{
         id: 'materiais', name: 'Materiais',
         columns: [
@@ -197,15 +211,16 @@ const fichas = {
                 const item = materialToItem(m);
                 return { id: m.id, values: { name: m.name, price: item.imported + item.national, is_national: item.imported > 0 ? 0 : item.national > 0 ? 1 : Number(m.is_national) ? 1 : 0, ipi_percent: num(m.ipi_percent), ncm: blank(m.ncm) } };
             });
-            state.materials = list.map((m) => ({ id: m.id, names: [key(m.values.name)] }));
+            state.materials = nameIndex();
+            for (const m of list) state.materials.add(m.id, [key(m.values.name)]);
             return list;
         },
         match: byName('name'), unique: (v) => key(v.name), label: (v) => v.name,
         accept: (line, state) => {
-            if (line.situacao === 'novo') state.materials.push({ line, names: [key(line.values.name)] });
-            else { const m = state.materials.find((x) => x.id === line.id); if (m && !m.names.includes(key(line.values.name))) m.names.push(key(line.values.name)); }
+            if (line.situacao === 'novo') state.materials.addLine(line, [key(line.values.name)]);
+            else state.materials.also(line.id, key(line.values.name));
         },
-        saved: (line, id, state) => { state.materials.find((m) => m.line === line).id = id; },
+        saved: (line, id, state) => state.materials.saved(line, id),
         insert: async ({ conn, company }, v) => (await conn.query('INSERT INTO materials SET ?', [{ company_id: company.id, ...materialRow(v) }]))[0].insertId,
         update: async ({ conn, company }, id, changes, values) => conn.query('UPDATE materials SET ? WHERE id = ? AND company_id = ?', [materialRow(values), id, company.id]),
     }, {
@@ -216,16 +231,17 @@ const fichas = {
         ],
         load: async ({ conn, company }, state) => {
             const list = (await rowsOf(conn, 'SELECT id, name, sku FROM products WHERE company_id = ? ORDER BY sort_order, id', [company.id])).map((p) => ({ id: p.id, values: { name: p.name, sku: blank(p.sku) } }));
-            state.products = list.map((p) => ({ id: p.id, names: productNames(p.values) }));
+            state.products = nameIndex();
+            for (const p of list) state.products.add(p.id, productNames(p.values));
             return list;
         },
         match: (values, existing) => {
-            const same = values.sku ? existing.filter((e) => key(e.values.sku) === key(values.sku)) : [];
+            const same = values.sku ? byName('sku')(values, existing) : [];
             return same.length > 0 ? same : byName('name')(values, existing).filter((e) => !values.sku || !e.values.sku);
         },
         unique: (v) => `${key(v.name)}|${key(v.sku)}`, label: (v) => v.sku || v.name,
-        accept: (line, state) => { if (line.situacao === 'novo') state.products.push({ line, names: productNames(line.values) }); },
-        saved: (line, id, state) => { state.products.find((p) => p.line === line).id = id; },
+        accept: (line, state) => { if (line.situacao === 'novo') state.products.addLine(line, productNames(line.values)); },
+        saved: (line, id, state) => state.products.saved(line, id),
         insert: async ({ conn, company }, v) => {
             const [[{ next }]] = await conn.query('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM products WHERE company_id = ?', [company.id]);
             return (await conn.query('INSERT INTO products SET ?', [{ company_id: company.id, name: v.name, sku: v.sku ?? null, sort_order: next, allocation_percent: 0 }]))[0].insertId;
@@ -244,7 +260,7 @@ const fichas = {
         match: (values, existing, state) => {
             const p = refer(state.products, values.product, 'Produto').ref?.id;
             const m = refer(state.materials, values.material, 'Material').ref?.id;
-            return p && m ? existing.filter((e) => String(e.product_id) === String(p) && String(e.material_id) === String(m)) : [];
+            return p && m ? lookup(existing, 'par', (e) => `${e.product_id}|${e.material_id}`, `${p}|${m}`) : [];
         },
         unique: (v) => `${key(v.product)}|${key(v.material)}`,
         label: (v) => `${v.product}: ${v.material}`,
@@ -268,6 +284,9 @@ const sameRef = (state, field, value, current) => {
 const materialRow = (v) => ({ name: v.name, ncm: v.ncm ?? '', ipi_percent: num(v.ipi_percent), is_national: Number(v.is_national), price_national: Number(v.is_national) ? v.price : 0, price_imported: Number(v.is_national) ? 0 : v.price });
 
 // ------------------------------------------------------------------ contas a pagar e a receber
+
+/** Mesma conta: tipo, vencimento, valor e descrição iguais. */
+const sameBill = (v) => [v.type, v.due_date, num(v.amount).toFixed(2), key(v.description)].join('|');
 
 const contas = {
     id: 'contas', label: 'Contas a pagar e a receber', scope: 'company', extra: 'caixa', about: 'Uma linha por conta. As que se repetem todo mês ficam mais fáceis na tela do Caixa.',
@@ -299,8 +318,8 @@ const contas = {
         ],
         load: async ({ conn, company }) => (await rowsOf(conn, "SELECT b.id, b.type, b.description, b.amount, b.due_date FROM bills b WHERE b.company_id = ?", [company.id]))
             .map((b) => ({ id: b.id, values: { type: b.type, description: b.description, amount: num(b.amount), due_date: day(b.due_date) } })),
-        match: (v, existing) => existing.filter((e) => e.values.type === v.type && e.values.due_date === v.due_date && Math.abs(e.values.amount - num(v.amount)) < 0.005 && key(e.values.description) === key(v.description)).slice(0, 1),
-        unique: (v) => [v.type, v.due_date, num(v.amount).toFixed(2), key(v.description)].join('|'),
+        match: (v, existing) => lookup(existing, 'conta', (e) => sameBill(e.values), sameBill(v)).slice(0, 1),
+        unique: (v) => sameBill(v),
         label: (v) => v.description,
         check: (ctx, { values: v, current }, state) => {
             if (current) return [];

@@ -78,3 +78,24 @@ test('o preço devolve as despesas inteiras só na meta', () => {
     const r = recovery([channel(), channel({ sales_target: 3000, icms_out_percent: 18, commission_percent: 5 }), channel({ sales_target: 0 })], { fixed: 100, prolabore: 100, payroll: 200 });
     assert.deepEqual(r, { meta: 4000, na_meta: 400, impostos_percentual: 16, cobra_venda: true, cobra_financeiro: false });
 });
+
+test('milhares de linhas contra milhares de cadastros não prendem o servidor', async () => {
+    const many = Array.from({ length: 4000 }, (_, i) => i);
+    const start = performance.now();
+    const { abas: [a] } = await run('parceiros', { partners: many.map((i) => ({ id: i + 1, name: `Fornecedor ${i}`, type: 'CLIENT' })) }, { P: [['Nome', 'Tipo'], ...many.map((i) => [`fornecedor ${i * 2}`, 'Cliente'])] });
+    assert.deepEqual([a.iguais, a.novos], [2000, 2000]);
+    // Comparando um por um, levava perto de um minuto.
+    assert.ok(performance.now() - start < 5000, 'a comparação ficou lenta de novo');
+});
+
+test('ficha técnica acha o material e o produto criados na mesma planilha, e recusa nome repetido', async () => {
+    const tables = { materials: [{ id: 1, name: 'Cola', is_national: 1, price_national: 4 }, { id: 2, name: 'cola', is_national: 1, price_national: 5 }], products: [], product_boms: [] };
+    const { abas } = await run('fichas', tables, {
+        Materiais: [['Material', 'Preço sem IPI', 'Origem'], ['Tábua', 9, 'Nacional']], Produtos: [['Produto', 'Modelo'], ['Mesa', 'M-1']],
+        'Ficha técnica': [['Produto', 'Material', 'Quantidade'], ['m-1', 'tabua', 2], ['Mesa', 'Cola', 1], ['Mesa', 'Prego', 1]],
+    });
+    const ficha = abas.find((x) => x.id === 'ficha').linhas;
+    assert.deepEqual(ficha.map((l) => l.situacao), ['novo', 'erro', 'erro']);
+    assert.match(ficha[1].erros[0], /mais de um material chamado/);
+    assert.match(ficha[2].erros[0], /"Prego" não está no sistema/);
+});
