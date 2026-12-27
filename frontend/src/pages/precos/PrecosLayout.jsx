@@ -1,14 +1,15 @@
-// Preços: carrega o cadastro de preços da empresa uma vez e divide com as quatro
+// Preços: carrega o cadastro de preços da empresa uma vez e divide com as
 // abas. As contas são do servidor (backend/services/pricing/engine.js),
 // conferidas contra as planilhas de markup.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Outlet, useParams } from 'react-router-dom';
+import { Outlet, useLocation, useParams } from 'react-router-dom';
 import { FileSpreadsheet } from 'lucide-react';
 import { toast } from 'sonner';
 import http, { errorMessage } from '../../services/http';
 import { useSession } from '../../app/SessionContext';
 import { createQueue } from '../../utils/queue';
-import { Button, Loading, LoadError, Page, PageHeader, SubNav } from '../../components/ui';
+import { Alert, Button, ButtonLink, Loading, LoadError, Page, PageHeader, SubNav } from '../../components/ui';
+import { brl, monthLabel } from '../../utils/format';
 import ImportPlanilhasModal from './ImportPlanilhasModal';
 
 const PARTS = {
@@ -24,6 +25,7 @@ const TABS = [
   { to: '/precos/custos', label: 'Custos da estrutura' },
   { to: '/precos/canais', label: 'Canais e rateio' },
   { to: '/precos/fichas', label: 'Fichas técnicas' },
+  { to: '/precos/dre', label: 'Preço e DRE' },
 ];
 
 const Workspace = ({ companyId }) => {
@@ -81,6 +83,8 @@ const Workspace = ({ companyId }) => {
 
   // Um preço aberto (/precos/13/9) também é da primeira aba.
   const { channelId } = useParams();
+  const { pathname } = useLocation();
+  const fromDre = data?.painel.despesas_da_dre;
   const tabs = TABS.map((t) => (t.end ? { ...t, active: Boolean(channelId) } : t));
 
   const ctx = useMemo(() => (data ? { companyId, ...data, reload, enqueue, run, savePainel, openImport: () => setImportOpen(true) } : null), [companyId, data, reload, enqueue, run, savePainel]);
@@ -90,10 +94,13 @@ const Workspace = ({ companyId }) => {
       <div className="space-y-3">
         <PageHeader
           title="Preços"
-          actions={<Button icon={FileSpreadsheet} onClick={() => setImportOpen(true)}>Carregar planilhas</Button>}
+          actions={<Button edits icon={FileSpreadsheet} onClick={() => setImportOpen(true)}>Carregar planilhas</Button>}
         />
         <SubNav items={tabs} label="Partes do preço" />
       </div>
+      {fromDre && pathname !== '/precos/dre' && (
+        <Alert action={<ButtonLink size="sm" to="/precos/dre">Ver ou trocar</ButtonLink>}>Os preços estão usando as despesas da DRE, {brl(fromDre.outras + fromDre.pessoal)} por mês na média de {monthLabel(fromDre.de)} a {monthLabel(fromDre.ate)}. Os custos cadastrados ficam guardados, sem entrar na conta.</Alert>
+      )}
       {error && !data ? <LoadError onRetry={() => setVersion((v) => v + 1)}>{error}</LoadError> : ctx ? <Outlet context={ctx} /> : <Loading label="Abrindo os preços…" />}
       <ImportPlanilhasModal
         open={importOpen}

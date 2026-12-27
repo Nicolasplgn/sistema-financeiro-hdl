@@ -90,12 +90,42 @@ function createPricingService(pool) {
         });
     }
 
-    async function getTotals(companyId, settings) {
+    /** O que está cadastrado em Custos: custo fixo, pró-labore e folha. */
+    async function getRegistered(companyId, settings) {
         const s = settings ?? await getSettings(companyId);
         const [[fixed]] = await pool.execute('SELECT COALESCE(SUM(amount), 0) AS total FROM fixed_expenses WHERE company_id = ?', [companyId]);
         const [[prolabore]] = await pool.execute('SELECT COALESCE(SUM(total_cost), 0) AS total FROM prolabore_expenses WHERE company_id = ?', [companyId]);
         const payroll = (await listPayroll(companyId, s)).reduce((acc, row) => acc + row.total_cost, 0);
         return { fixed: num(fixed.total), prolabore: num(prolabore.total), payroll };
+    }
+
+    /** Despesas tiradas da DRE que alguém confirmou para usar no preço; nulo quando vale o cadastro. */
+    async function getFromDre(companyId) {
+        const [[row]] = await pool.execute('SELECT dre_fixed, dre_payroll, dre_from, dre_to, dre_months, dre_include, dre_at, dre_by FROM pricing_settings WHERE company_id = ?', [companyId]);
+        if (!row || row.dre_fixed === null) return null;
+        return {
+            outras: num(row.dre_fixed), pessoal: num(row.dre_payroll), total: num(row.dre_fixed) + num(row.dre_payroll),
+            de: String(row.dre_from).slice(0, 7), ate: String(row.dre_to).slice(0, 7), meses: Number(row.dre_months),
+            incluir: row.dre_include ? row.dre_include.split(',') : [], quando: row.dre_at, quem: row.dre_by,
+        };
+    }
+
+    /** `values` nulo volta a usar o cadastro. */
+    async function saveFromDre(companyId, values) {
+        const v = values ?? { outras: null, pessoal: null, de: null, ate: null, meses: null, incluir: null, quem: null };
+        await pool.execute(
+            `INSERT INTO pricing_settings (company_id, dre_fixed, dre_payroll, dre_from, dre_to, dre_months, dre_include, dre_by, dre_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${values ? 'NOW()' : 'NULL'})
+             ON DUPLICATE KEY UPDATE dre_fixed = VALUES(dre_fixed), dre_payroll = VALUES(dre_payroll), dre_from = VALUES(dre_from), dre_to = VALUES(dre_to),
+                dre_months = VALUES(dre_months), dre_include = VALUES(dre_include), dre_by = VALUES(dre_by), dre_at = VALUES(dre_at)`,
+            [companyId, v.outras, v.pessoal, v.de && `${v.de}-01`, v.ate && `${v.ate}-01`, v.meses, v.incluir?.join(',') || null, v.quem],
+        );
+    }
+
+    /** As despesas do mês que o preço precisa pagar. Vindas da DRE, o pró-labore já está dentro de pessoal. */
+    async function getTotals(companyId, settings) {
+        const dre = await getFromDre(companyId);
+        return dre ? { fixed: dre.outras, prolabore: 0, payroll: dre.pessoal } : getRegistered(companyId, settings);
     }
 
     async function listChannels(companyId) {
@@ -291,6 +321,7 @@ function createPricingService(pool) {
             regime: engine.normalizeRegime(company.tax_regime),
             parametros: settings,
             totais_mensais: totals,
+            despesas_da_dre: await getFromDre(companyId),
             canais,
             produtos,
             precos,
@@ -367,7 +398,7 @@ function createPricingService(pool) {
 
     return {
         getCompany, getSettings, saveSettings,
-        listPayroll, getTotals, listChannels, listProducts,
+        listPayroll, getTotals, getRegistered, getFromDre, saveFromDre, listChannels, listProducts,
         getProduct, getChannel, loadBomItems,
         getFicha, calculate, getPainel, savePainel,
     };

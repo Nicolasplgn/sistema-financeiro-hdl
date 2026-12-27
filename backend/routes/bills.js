@@ -100,7 +100,7 @@ module.exports = function createBillsRouter({ pool, access, logAction }) {
         const month = monthKey(req.body.month);
         if (month > todayKey().slice(0, 7)) throw new HttpError(400, 'Este mês ainda não chegou.');
         await pool.query('UPDATE companies SET bills_from = ? WHERE id = ?', [`${month}-01`, company.id]);
-        await logAction(req.user, 'CONTAS_DESDE', `As contas do Caixa formam o resultado de ${company.name} desde ${month.split('-').reverse().join('/')}.`);
+        await logAction(req.user, 'CONTAS_DESDE', `As contas do Caixa formam o resultado de ${company.name} desde ${month.split('-').reverse().join('/')}.`, { companyId: company.id });
         res.json({ success: true });
     }));
 
@@ -165,7 +165,7 @@ module.exports = function createBillsRouter({ pool, access, logAction }) {
             );
             return plan.length;
         });
-        await logAction(req.user, 'CONTA_CRIADA', `${description}: ${brl(amount)} a ${body.type === 'REVENUE' ? 'receber' : 'pagar'} em ${company.name}${kind === 'installments' ? `, em ${count} parcelas` : kind === 'monthly' ? ', todo mês' : ''}.`);
+        await logAction(req.user, 'CONTA_CRIADA', `${description}: ${brl(amount)} a ${body.type === 'REVENUE' ? 'receber' : 'pagar'} em ${company.name}${kind === 'installments' ? `, em ${count} parcelas` : kind === 'monthly' ? ', todo mês' : ''}.`, { companyId: company.id });
         res.json({ success: true, criadas: created });
     }));
 
@@ -216,7 +216,7 @@ module.exports = function createBillsRouter({ pool, access, logAction }) {
                 if (Object.keys(model).length > 0) await conn.query(`UPDATE bill_series SET ${set(model)} WHERE id = ?`, [...Object.values(model), series.id]);
             }
         });
-        await logAction(req.user, 'CONTA_ALTERADA', `${bill.description} (${brDay(String(bill.due_date))}) alterada${toNext ? ', com as próximas' : ''}.`);
+        await logAction(req.user, 'CONTA_ALTERADA', `${bill.description} (${brDay(String(bill.due_date))}) alterada${toNext ? ', com as próximas' : ''}.`, { companyId: bill.company_id });
         res.json({ success: true });
     }));
 
@@ -235,7 +235,7 @@ module.exports = function createBillsRouter({ pool, access, logAction }) {
             if (bill.series_id) await conn.query("DELETE s FROM bill_series s WHERE s.id = ? AND (s.kind = 'INSTALLMENTS' OR ?) AND NOT EXISTS (SELECT 1 FROM bills b WHERE b.series_id = s.id)", [bill.series_id, toNext]);
             return r.affectedRows;
         });
-        await logAction(req.user, 'CONTA_EXCLUIDA', `${bill.description} (${brDay(String(bill.due_date))}, ${brl(bill.amount)}) excluída${toNext ? ', com as próximas' : ''}.`);
+        await logAction(req.user, 'CONTA_EXCLUIDA', `${bill.description} (${brDay(String(bill.due_date))}, ${brl(bill.amount)}) excluída${toNext ? ', com as próximas' : ''}.`, { companyId: bill.company_id });
         res.json({ success: true, excluidas: removed });
     }));
 
@@ -274,7 +274,7 @@ module.exports = function createBillsRouter({ pool, access, logAction }) {
             }
             return row;
         });
-        await logAction(req.user, bill.type === 'REVENUE' ? 'CONTA_RECEBIDA' : 'CONTA_PAGA', `${bill.description}: ${brl(amount)} em ${brDay(date)}, ${bank.name}.`);
+        await logAction(req.user, bill.type === 'REVENUE' ? 'CONTA_RECEBIDA' : 'CONTA_PAGA', `${bill.description}: ${brl(amount)} em ${brDay(date)}, ${bank.name}.`, { companyId: bill.company_id });
         // Pagamento de antes do saldo inicial já está dentro dele: a tela avisa que o saldo não mexeu.
         res.json({ success: true, banco: bank.name, antes_do_saldo: date < String(bank.opening_date) ? String(bank.opening_date) : null });
     }));
@@ -283,7 +283,7 @@ module.exports = function createBillsRouter({ pool, access, logAction }) {
         const bill = await access.assertRow(req.user, 'bills', req.params.id);
         const [r] = await pool.query('UPDATE bills SET paid_date = NULL, paid_amount = NULL WHERE id = ? AND paid_date IS NOT NULL', [bill.id]);
         if (r.affectedRows === 0) throw new HttpError(409, 'Esta conta não estava paga.');
-        await logAction(req.user, 'PAGAMENTO_DESFEITO', `${bill.description}: ${brl(bill.paid_amount)} de ${brDay(String(bill.paid_date))} voltou a ficar em aberto.`);
+        await logAction(req.user, 'PAGAMENTO_DESFEITO', `${bill.description}: ${brl(bill.paid_amount)} de ${brDay(String(bill.paid_date))} voltou a ficar em aberto.`, { companyId: bill.company_id });
         res.json({ success: true });
     }));
 
@@ -326,7 +326,7 @@ module.exports = function createBillsRouter({ pool, access, logAction }) {
                 });
             }
         });
-        await logAction(req.user, 'CONTAS_DOS_CUSTOS', `${items.length} custo(s) de Preços viraram contas mensais em ${company.name}.`);
+        await logAction(req.user, 'CONTAS_DOS_CUSTOS', `${items.length} custo(s) de Preços viraram contas mensais em ${company.name}.`, { companyId: company.id });
         res.json({ success: true, criadas: items.length });
     }));
 

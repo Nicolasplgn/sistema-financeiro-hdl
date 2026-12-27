@@ -140,6 +140,17 @@ const COLUMNS = {
         ['transport_voucher', 'DECIMAL(15,2) DEFAULT 0'],
         ['meal_voucher', 'DECIMAL(15,2) DEFAULT 0'],
     ],
+    // Despesas do mês tiradas da DRE, quando alguém escolhe usá-las no preço. Vazio = vale o cadastro de custos, como sempre.
+    pricing_settings: [
+        ['dre_fixed', 'DECIMAL(15,2) NULL'],
+        ['dre_payroll', 'DECIMAL(15,2) NULL'],
+        ['dre_from', 'DATE NULL'],
+        ['dre_to', 'DATE NULL'],
+        ['dre_months', 'INT NULL'],
+        ['dre_include', 'VARCHAR(80) NULL'],
+        ['dre_at', 'DATETIME NULL'],
+        ['dre_by', 'VARCHAR(150) NULL'],
+    ],
     fixed_expenses: [
         ['category', "VARCHAR(50) DEFAULT 'GERAL'"],
     ],

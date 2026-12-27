@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Estrutura do banco. Só ACRESCENTA tabelas e colunas que faltam: nada é
- * apagado, então bancos em uso continuam com os dados que tinham.
+ * Estrutura do banco. Só ACRESCENTA tabelas e colunas que faltam: nenhum dado
+ * lançado é apagado, então bancos em uso continuam com o que tinham.
  */
 
 const crypto = require('crypto');
@@ -179,6 +179,87 @@ const TABLES = [
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         KEY idx_transfer_company (company_id, transfer_date)
     )`,
+    // ---- Escritório de contabilidade: quem compra o sistema e dá acesso aos clientes dele.
+    `CREATE TABLE IF NOT EXISTS offices (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(150) NOT NULL,
+        tax_id VARCHAR(30) NULL,
+        max_companies INT NOT NULL DEFAULT 10,
+        extra_precos TINYINT(1) NOT NULL DEFAULT 1,
+        extra_caixa TINYINT(1) NOT NULL DEFAULT 1,
+        is_active TINYINT(1) NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    // "Pedir à contabilidade". `open_month` só existe enquanto o pedido está aberto: a chave impede dois iguais.
+    `CREATE TABLE IF NOT EXISTS month_requests (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        company_id BIGINT UNSIGNED NOT NULL,
+        month DATE NOT NULL,
+        open_month DATE NULL,
+        note VARCHAR(300) NULL,
+        requested_by BIGINT UNSIGNED NULL,
+        requested_name VARCHAR(150) NULL,
+        outcome ENUM('ENTREGUE','CANCELADO') NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        closed_at DATETIME NULL,
+        UNIQUE KEY uq_open_request (company_id, open_month)
+    )`,
+    // Onde cada conta do balancete entra, como alguém já escolheu antes nesta empresa.
+    `CREATE TABLE IF NOT EXISTS account_memory (
+        company_id BIGINT UNSIGNED NOT NULL,
+        account_key CHAR(40) NOT NULL,
+        code VARCHAR(60) NULL,
+        name VARCHAR(255) NOT NULL,
+        line VARCHAR(40) NOT NULL,
+        updated_by BIGINT UNSIGNED NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (company_id, account_key)
+    )`,
+    // Balancetes lidos e ainda não gravados: dá para parar no meio e continuar depois.
+    `CREATE TABLE IF NOT EXISTS import_drafts (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        office_id BIGINT UNSIGNED NULL,
+        company_id BIGINT UNSIGNED NULL,
+        company_sure TINYINT(1) NOT NULL DEFAULT 0,
+        month DATE NULL,
+        month_sure TINYINT(1) NOT NULL DEFAULT 0,
+        file_name VARCHAR(255) NOT NULL,
+        reading LONGTEXT NOT NULL,
+        choices LONGTEXT NOT NULL,
+        pending INT NOT NULL DEFAULT 0,
+        version INT NOT NULL DEFAULT 1,
+        created_by BIGINT UNSIGNED NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_draft_office (office_id),
+        KEY idx_draft_company (company_id)
+    )`,
+    // Última planilha enviada de cada tipo, para a central de planilhas.
+    `CREATE TABLE IF NOT EXISTS upload_log (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        company_id BIGINT UNSIGNED NULL,
+        office_id BIGINT UNSIGNED NULL,
+        kind VARCHAR(40) NOT NULL,
+        file_name VARCHAR(255) NULL,
+        detail VARCHAR(255) NULL,
+        user_id BIGINT UNSIGNED NULL,
+        user_name VARCHAR(150) NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_upload_company (company_id, kind),
+        KEY idx_upload_user (user_id, kind)
+    )`,
+    // Link de uso único para criar ou trocar a senha. Guarda só o resumo do código, nunca o código.
+    `CREATE TABLE IF NOT EXISTS access_links (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        user_id BIGINT UNSIGNED NOT NULL,
+        token_hash CHAR(64) NOT NULL,
+        purpose ENUM('CONVITE','SENHA') NOT NULL,
+        expires_at DATETIME NOT NULL,
+        used_at DATETIME NULL,
+        created_by BIGINT UNSIGNED NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_link_token (token_hash),
+        KEY idx_link_user (user_id)
+    )`,
 ];
 
 const COLUMNS = [
@@ -189,7 +270,42 @@ const COLUMNS = [
     ['categories', 'dre_line', 'VARCHAR(40) NULL'],
     // Mês a partir do qual as contas do Caixa formam o resultado da empresa.
     ['companies', 'bills_from', 'DATE NULL'],
+    // Escritório: `users.office_id` só na equipe; o cliente chega ao escritório pela empresa dele.
+    ['users', 'office_id', 'BIGINT UNSIGNED NULL'],
+    ['companies', 'office_id', 'BIGINT UNSIGNED NULL'],
+    ['company_groups', 'office_id', 'BIGINT UNSIGNED NULL'],
+    ['audit_logs', 'office_id', 'BIGINT UNSIGNED NULL'],
+    // Extras e o sistema contábil de onde vem o balancete.
+    ['companies', 'extra_precos', 'TINYINT(1) NOT NULL DEFAULT 1'],
+    ['companies', 'extra_caixa', 'TINYINT(1) NOT NULL DEFAULT 1'],
+    ['companies', 'accounting_system', 'VARCHAR(40) NULL'],
 ];
+
+/**
+ * CNPJ de empresa e nome de grupo eram únicos no banco inteiro. Com vários
+ * escritórios, isso impediria dois deles de atender a mesma empresa e contaria a
+ * um o que o outro tem. Quem confere repetição agora é a rota, dentro do que a
+ * pessoa vê.
+ */
+const SCOPED_IN_CODE = [['companies', 'tax_id'], ['company_groups', 'name']];
+
+async function dropGlobalUniques(conn) {
+    for (const [table, column] of SCOPED_IN_CODE) {
+        const [keys] = await conn.execute(
+            `SELECT INDEX_NAME AS name FROM INFORMATION_SCHEMA.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND NON_UNIQUE = 0
+             GROUP BY INDEX_NAME HAVING COUNT(*) = 1 AND MAX(COLUMN_NAME) = ?`,
+            [table, column],
+        );
+        for (const { name } of keys) await conn.query(`ALTER TABLE ${table} DROP INDEX \`${name}\`, ADD INDEX idx_${column} (${column})`);
+    }
+}
+
+/** Leituras esquecidas e links vencidos não ficam para sempre no banco. */
+async function cleanUp(conn) {
+    await conn.query('DELETE FROM import_drafts WHERE created_at < NOW() - INTERVAL 60 DAY');
+    await conn.query('DELETE FROM access_links WHERE expires_at < NOW() - INTERVAL 30 DAY');
+}
 
 async function addMissingColumns(conn) {
     for (const [table, column, definition] of COLUMNS) {
@@ -265,6 +381,8 @@ async function ensureSchema(pool) {
         await ensurePricingSchema(conn);
         await addMissingColumns(conn);
         await addUniqueKeys(conn);
+        await dropGlobalUniques(conn);
+        await cleanUp(conn);
         await seedCategories(conn);
         const converted = await passwords.protectLegacy(conn);
         if (converted > 0) console.log(`Senhas protegidas: ${converted} (cada pessoa continua entrando com a mesma senha).`);

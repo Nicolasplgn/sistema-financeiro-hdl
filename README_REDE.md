@@ -45,30 +45,11 @@ Você verá uma mensagem como:
 
 ### 3. Configurar o Frontend
 
-**Opção A: Usando Variável de Ambiente (Recomendado)**
+Não precisa configurar endereço: a tela procura o servidor na mesma máquina que a abriu, então funciona pelo `localhost` e pelo IP da rede, mesmo se o IP mudar.
 
-1. Crie um arquivo `.env` na pasta `frontend`:
 ```bash
 cd frontend
-copy .env.example .env
-```
-
-2. Edite o arquivo `.env` e coloque o IP do servidor:
-```
-VITE_API_URL=http://192.168.1.100:4000
-```
-*(Substitua `192.168.1.100` pelo IP do seu servidor)*
-
-3. Inicie o frontend:
-```bash
 npm run dev
-```
-
-**Opção B: Editar Manualmente**
-
-Se preferir não usar variável de ambiente, edite o arquivo `frontend/src/config.js` e altere:
-```javascript
-const API_BASE_URL = 'http://192.168.1.100:4000';
 ```
 
 ### 4. Configurar Firewall do Windows

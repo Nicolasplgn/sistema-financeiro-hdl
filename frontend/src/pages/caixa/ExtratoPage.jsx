@@ -20,7 +20,7 @@ const ExtratoPage = () => {
   const [confirm, confirmDialog] = useConfirm();
   const { data, error, reload } = useLoad('/statement', { companyId, month, ...(bankId ? { bankId } : {}) });
 
-  if (banks.length === 0) return <EmptyState title="O extrato começa com um banco" description="Cadastre o banco com o saldo de hoje. Cada conta que você marcar como paga ou recebida aparece aqui." action={<ButtonLink to="/caixa/bancos" variant="primary">Cadastrar banco</ButtonLink>} />;
+  if (banks.length === 0) return <EmptyState title="O extrato começa com um banco" description="Cadastre o banco com o saldo de hoje. Cada conta que você marcar como paga ou recebida aparece aqui." action={<ButtonLink edits to="/caixa/bancos" variant="primary">Cadastrar banco</ButtonLink>} />;
 
   const changed = () => { reload(); refresh(); };
   const undo = async (row) => {
@@ -47,7 +47,7 @@ const ExtratoPage = () => {
         {banks.length > 1 && <Select compact aria-label="Banco" value={bankId} onChange={(e) => setBankId(e.target.value)}><option value="">Todos os bancos</option>{banks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>}
         <div className="ml-auto flex flex-wrap gap-2 print:hidden">
           <Button icon={Printer} onClick={() => window.print()}>Imprimir</Button>
-          {banks.filter((b) => b.is_active).length > 1 && <Button icon={ArrowLeftRight} onClick={() => setTransfer(true)}>Transferir entre bancos</Button>}
+          {banks.filter((b) => b.is_active).length > 1 && <Button edits icon={ArrowLeftRight} onClick={() => setTransfer(true)}>Transferir entre bancos</Button>}
         </div>
       </div>
       {error && !data ? <LoadError onRetry={reload}>{error}</LoadError> : !data ? <Loading label="Abrindo o extrato…" /> : (
@@ -72,7 +72,7 @@ const ExtratoPage = () => {
                       <td className="hidden md:table-cell">{l.banco}</td>
                       <td className={cx('r num whitespace-nowrap', !l.mexe_no_saldo ? 'text-ink-3' : l.valor > 0 ? 'text-pos' : '')}>{l.valor === 0 ? '–' : `${l.valor > 0 ? '+' : '−'} ${money(Math.abs(l.valor))}`}</td>
                       <td className={cx('r num whitespace-nowrap hidden sm:table-cell', l.saldo < 0 && 'text-neg')}>{money(l.saldo)}</td>
-                      <td className="r print:hidden">{l.tipo !== 'saldo_inicial' && <IconButton size="sm" icon={l.tipo === 'conta' ? Undo2 : Trash2} label={l.tipo === 'conta' ? `Desfazer: ${l.descricao}` : `Excluir: ${l.descricao}`} onClick={() => undo(l)} />}</td>
+                      <td className="r print:hidden">{l.tipo !== 'saldo_inicial' && <IconButton edits size="sm" icon={l.tipo === 'conta' ? Undo2 : Trash2} label={l.tipo === 'conta' ? `Desfazer: ${l.descricao}` : `Excluir: ${l.descricao}`} onClick={() => undo(l)} />}</td>
                     </tr>
                   ))}
                 </tbody>

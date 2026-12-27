@@ -12,6 +12,9 @@ const { blockReadOnly, createAuth } = require('../middleware/auth');
 const { seedFirstAdmin } = require('../services/schema');
 const { createApp } = require('../server');
 
+/** A consulta de "de quem é esta empresa" (services/security/access.js). */
+const COMPANY_QUERY = /FROM companies c LEFT JOIN offices o ON o\.id = c\.office_id\s+WHERE c\.id IN/;
+
 test('senha: só o hash é aceito; texto puro no banco não autentica', async () => {
     const hash = await passwords.hash('segredo-123');
     assert.ok(passwords.isHashed(hash));
@@ -109,7 +112,7 @@ test('nenhuma rota entrega ou altera dados de empresa alheia', async (t) => {
     const leaks = [];
     const answer = async (sql) => {
         if (/FROM users WHERE (id|email) = \?/.test(sql)) return [[user]];
-        if (/FROM companies WHERE id/.test(sql)) return [[{ id: 99, owner_id: 2, name: 'Alheia' }]];
+        if (COMPANY_QUERY.test(sql)) return [[{ id: 99, owner_id: 2, name: 'Alheia' }]];
         if (/^SELECT \* FROM (partners|monthly_entries|bills|bank_accounts|bank_transfers|fixed_expenses|payroll_expenses|prolabore_expenses|sales_channels|materials|products) WHERE id = \?/.test(sql)) return [[{ id: 1, company_id: 99 }]];
         if (/INTO audit_logs/.test(sql)) return [{}];
         leaks.push(sql.trim().slice(0, 90));
@@ -142,7 +145,11 @@ test('nenhuma rota entrega ou altera dados de empresa alheia', async (t) => {
         ['PUT', '/entries', { companyId: 99, month: '2026-01', values: { revenue_product: 1 } }],
         ['POST', '/entries/clone', { companyId: 99, sourceMonth: '2026-01', targetMonth: '2026-02' }],
         ['DELETE', '/entries?companyId=99&month=2026-01'],
-        ['POST', '/import/dre', { companyId: 99 }], ['POST', '/import/balancete', { companyId: 99 }], ['POST', '/import/balancete/ler', { companyId: 99 }],
+        ['POST', '/imports', { companyId: 99 }], ['GET', '/imports?companyId=99'],
+        ['GET', '/sheets?companyId=99'],
+        ...['parceiros', 'custos', 'fichas', 'contas'].flatMap((k) => [['GET', `/sheets/${k}/model?companyId=99&filled=1`], ['POST', `/sheets/${k}/read`, { companyId: 99 }], ['POST', `/sheets/${k}/apply`, { companyId: 99 }]]),
+        ['GET', '/pricing/estrutura?companyId=99'], ['PUT', '/pricing/estrutura', { companyId: 99, fonte: 'dre' }],
+        ['GET', '/requests?companyId=99'], ['POST', '/requests', { companyId: 99, month: '2026-01' }], ['POST', '/requests/cancel', { companyId: 99, month: '2026-01' }],
         ['GET', '/reports/dre/completa?companyId=99&year=2026'],
         ['GET', '/cash?companyId=99'], ['GET', '/statement?companyId=99&month=2026-01'],
         ['GET', '/bills?companyId=99'], ['GET', '/bills/month?companyId=99&month=2026-01'], ['PUT', '/bills/from', { companyId: 99, month: '2026-01' }],
@@ -161,7 +168,10 @@ test('nenhuma rota entrega ou altera dados de empresa alheia', async (t) => {
         ['POST', '/product-boms', { product_id: 1, materials: [] }], ['GET', '/product-boms/1'],
         ['GET', '/price-calc?productId=1&channelId=1'], ['POST', '/pricing/simulate', { productId: 1, channelId: 1 }], ['POST', '/pricing/import-planilhas', { companyId: 99 }],
         // Só o administrador
-        ['GET', '/admin/users'], ['POST', '/admin/users', {}], ['PUT', '/admin/users/1', {}], ['DELETE', '/admin/users/1'], ['POST', '/admin/impersonate', { targetUserId: 1 }],
+        ['GET', '/admin/users'], ['POST', '/admin/users', {}], ['PUT', '/admin/users/1', {}], ['DELETE', '/admin/users/1'], ['POST', '/admin/impersonate', { targetUserId: 1 }], ['POST', '/admin/users/1/link', {}],
+        ['GET', '/admin/offices'], ['POST', '/admin/offices', { name: 'x' }], ['PUT', '/admin/offices/1', {}], ['DELETE', '/admin/offices/1'],
+        // Só o escritório
+        ['GET', '/office'], ['PUT', '/office', {}], ['GET', '/office/people'], ['POST', '/office/people', {}], ['PUT', '/office/people/1', {}], ['DELETE', '/office/people/1'], ['POST', '/office/people/1/link', {}],
         ['POST', '/categories', { name: 'x', type: 'EXPENSE' }], ['PUT', '/categories/1', {}], ['DELETE', '/categories/1'],
     ];
     for (const [method, path, body] of routes) {
@@ -193,7 +203,7 @@ test('conta detalhada não aceita cliente ou fornecedor de outra empresa', async
     let rolledBack = 0;
     const answer = async (sql, params = []) => {
         if (/FROM users WHERE id = \?/.test(sql)) return [[user]];
-        if (/FROM companies WHERE id/.test(sql)) return [[{ id: 1, owner_id: 5, name: 'Minha' }]];
+        if (COMPANY_QUERY.test(sql)) return [[{ id: 1, owner_id: 5, name: 'Minha' }]];
         if (/FROM partners WHERE company_id = \?/.test(sql)) return [partners.filter((p) => p.company_id === Number(params[0]) && params[1].includes(p.id))];
         if (/^INSERT INTO entry_details/.test(sql)) { saved.push(...params[0]); return [{}]; }
         return [/^(INSERT|UPDATE|DELETE)/.test(sql.trim()) ? { insertId: 77, affectedRows: 1 } : []];
@@ -227,7 +237,7 @@ test('conta do Caixa não aceita banco, cliente nem categoria que não valem par
     const saved = [];
     const answer = async (sql, params = []) => {
         if (/FROM users WHERE id = \?/.test(sql)) return [[user]];
-        if (/FROM companies WHERE id/.test(sql)) return [[{ id: 1, owner_id: 5, name: 'Minha' }]];
+        if (COMPANY_QUERY.test(sql)) return [[{ id: 1, owner_id: 5, name: 'Minha' }]];
         if (/FROM bank_accounts WHERE id = \? AND company_id = \?/.test(sql)) return [banks.filter((b) => b.id === params[0] && b.company_id === params[1])];
         if (/FROM partners WHERE id = \? AND company_id = \?/.test(sql)) return [partners.filter((p) => p.id === params[0] && p.company_id === params[1])];
         if (/FROM categories WHERE id = \?/.test(sql)) return [categories.filter((c) => c.id === params[0])];

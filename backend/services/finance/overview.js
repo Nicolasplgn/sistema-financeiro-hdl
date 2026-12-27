@@ -58,7 +58,7 @@ function monthPending(meses) {
         nivel: 'acao',
         titulo: plural(missing.length, 'mês sem lançamento', 'meses sem lançamento'),
         detalhe: `${cap(monthRange(missing))} de ${missing[0].slice(0, 4)}`,
-        acao: { texto: `Lançar ${monthName(missing[0])}`, para: `/resultado/meses/${missing[0]}` },
+        acao: { texto: `Lançar ${monthName(missing[0])}`, para: `/dre/meses/${missing[0]}` },
     }];
 }
 
@@ -73,7 +73,7 @@ function unusualMonths(months, total) {
                 nivel: 'conferir',
                 titulo: `${cap(monthName(m.mes))} tem ${brl(m.outras_receitas)} em outras receitas`,
                 detalhe: share > 0.5 ? 'Sozinho, é mais da metade do lucro do ano. Confira se é mesmo receita.' : 'É muito para o tamanho do faturamento do mês. Confira se é mesmo receita.',
-                acao: { texto: 'Conferir', para: `/resultado/meses/${m.mes}` },
+                acao: { texto: 'Conferir', para: `/dre/meses/${m.mes}` },
                 dispensavel: true,
             });
         }
@@ -83,7 +83,7 @@ function unusualMonths(months, total) {
                 nivel: 'conferir',
                 titulo: `${cap(monthName(m.mes))} fechou no vermelho em ${brl(-m.operacao)}`,
                 detalhe: m.faturamento > 0 ? 'Impostos, compras e despesas passaram do que foi vendido.' : 'O mês tem gastos, mas nenhum faturamento.',
-                acao: { texto: 'Ver o mês', para: `/resultado/meses/${m.mes}` },
+                acao: { texto: 'Ver o mês', para: `/dre/meses/${m.mes}` },
                 dispensavel: true,
             });
         }
@@ -111,7 +111,7 @@ function detailPending(coverage) {
         nivel: 'acao',
         titulo: `${Math.round(100 - coverage.percentual)}% das despesas estão sem conta`,
         detalhe: `${cap(monthRange(missing))}: com o balancete, o Resultado separa pessoal, comerciais e administrativas.`,
-        acao: { texto: 'Importar balancete', para: '/resultado/meses?importar=balancete' },
+        acao: { texto: 'Importar balancete', para: '/planilhas' },
     }];
 }
 
@@ -194,7 +194,7 @@ function goalPending({ goal, year, hasData, currentYear }) {
         nivel: 'acao',
         titulo: `${year} está sem meta de faturamento`,
         detalhe: 'Com a meta, o sistema mostra quanto falta e quanto vender por mês.',
-        acao: { texto: 'Definir meta', para: '/resultado/saude?meta=1' },
+        acao: { texto: 'Definir meta', para: '/analise/saude?meta=1' },
     }];
 }
 

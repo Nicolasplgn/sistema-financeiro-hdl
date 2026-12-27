@@ -6,6 +6,7 @@
     "dev": "node --watch server.js",
     "start": "node server.js",
     "senha": "node trocarSenha.js",
+    "backup": "node backup.js",
     "test": "node --test \"tests/*.test.js\"",
     "planilhas:conferir": "node importPlanilhas.js --conferir"
   },

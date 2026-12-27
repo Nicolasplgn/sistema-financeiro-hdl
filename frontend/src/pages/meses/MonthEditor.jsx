@@ -84,7 +84,7 @@ const Form = ({ entry, seed, bills, onCancelSeed, previous, month, companyId, re
   };
 
   const remove = async () => {
-    if (!await confirm({ title: `Excluir ${name}?`, description: `Apaga os valores digitados e o detalhamento do mês. ${bills.qtd > 0 ? 'Ele volta a ser a soma das contas do Caixa.' : 'O Início e a DRE deixam de contar com ele.'}`, confirmLabel: 'Excluir mês', danger: true })) return;
+    if (!await confirm({ title: `Excluir ${name}?`, description: `Apaga os valores digitados e o detalhamento do mês. ${bills.qtd > 0 ? 'Ele volta a ser a soma das contas do Caixa.' : 'A DRE e a Análise deixam de contar com ele.'}`, confirmLabel: 'Excluir mês', danger: true })) return;
     try {
       await http.delete('/entries', { params: { companyId, month } });
       setDirty(false);

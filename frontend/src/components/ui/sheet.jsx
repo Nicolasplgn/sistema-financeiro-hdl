@@ -2,6 +2,7 @@
 // Usadas dentro de <table className="sheet"> (estilos em src/index.css).
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { money, pct, qty, toInput, toNumber } from '../../utils/format';
+import { useReadOnly } from './readOnly';
 import { moveOnKey, openOnMouseDown } from '../../utils/input';
 
 const FORMATTERS = {
@@ -18,7 +19,7 @@ const FORMATTERS = {
  * onCommit(numero) só é chamado se o valor mudou. Se ele devolver uma promessa, a
  * célula mostra o valor digitado até a gravação terminar.
  */
-export const NumberCell = ({ value, onCommit, format = 'money', disabled = false, label, className = '', min }) => {
+const NumberInput = ({ value, onCommit, format = 'money', disabled = false, label, className = '', min }) => {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const input = useRef(null);
@@ -69,8 +70,10 @@ export const NumberCell = ({ value, onCommit, format = 'money', disabled = false
   );
 };
 
+export const NumberCell = (props) => (useReadOnly() ? <CalcCell value={props.value} format={props.format} className={props.className} /> : <NumberInput {...props} />);
+
 /** Célula de texto editável (nome, NCM...). onCommit(texto) ao sair, se mudou. */
-export const TextCell = ({ value, onCommit, placeholder, label, className = '', disabled = false, required = false }) => {
+const TextInput = ({ value, onCommit, placeholder, label, className = '', disabled = false, required = false }) => {
   const [text, setText] = useState(value ?? '');
   const cancelled = useRef(false);
   // Valor mudou fora daqui (recarga): acompanha, sem efeito colateral.
@@ -102,14 +105,20 @@ export const TextCell = ({ value, onCommit, placeholder, label, className = '', 
   );
 };
 
+export const TextCell = (props) => (useReadOnly() ? <td className={`cell ${props.className ?? ''}`}>{props.value || '–'}</td> : <TextInput {...props} />);
+
 /** Célula de seleção editável. */
-export const SelectCell = ({ value, onChange, children, label, className = '', disabled = false }) => (
+export const SelectCell = ({ value, onChange, children, label, className = '', disabled: off = false }) => {
+  const readOnly = useReadOnly();
+  const disabled = off || readOnly;
+  return (
   <td className={`input ${className}`}>
     <select className="sheet-input" aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
       {children}
     </select>
   </td>
-);
+  );
+};
 
 /** Célula calculada (somente leitura). */
 export const CalcCell = ({ value, format = 'money', className = '', strong = false, children, title }) => (

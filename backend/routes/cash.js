@@ -100,7 +100,7 @@ module.exports = function createCashRouter({ pool, access, logAction }) {
         if (!name) throw new HttpError(400, 'Informe o nome do banco.');
         const balance = moneyOf(req.body.opening_balance);
         const [r] = await pool.query('INSERT INTO bank_accounts (company_id, name, opening_balance, opening_date) VALUES (?, ?, ?, ?)', [company.id, name, balance, openingFrom(req.body, todayKey())]);
-        await logAction(req.user, 'BANCO_CRIADO', `${name} cadastrado em ${company.name}, com saldo de ${brl(balance)}.`);
+        await logAction(req.user, 'BANCO_CRIADO', `${name} cadastrado em ${company.name}, com saldo de ${brl(balance)}.`, { companyId: company.id });
         res.json({ success: true, id: r.insertId });
     }));
 
@@ -121,7 +121,7 @@ module.exports = function createCashRouter({ pool, access, logAction }) {
             active,
             bank.id,
         ]);
-        await logAction(req.user, 'BANCO_ALTERADO', `${name} alterado.`);
+        await logAction(req.user, 'BANCO_ALTERADO', `${name} alterado.`, { companyId: bank.company_id });
         res.json({ success: true });
     }));
 
@@ -137,7 +137,7 @@ module.exports = function createCashRouter({ pool, access, logAction }) {
             await conn.query('UPDATE bill_series SET bank_account_id = NULL WHERE bank_account_id = ?', [bank.id]);
             await conn.query('DELETE FROM bank_accounts WHERE id = ?', [bank.id]);
         });
-        await logAction(req.user, 'BANCO_EXCLUIDO', `${bank.name} excluído.`);
+        await logAction(req.user, 'BANCO_EXCLUIDO', `${bank.name} excluído.`, { companyId: bank.company_id });
         res.json({ success: true });
     }));
 
@@ -152,7 +152,7 @@ module.exports = function createCashRouter({ pool, access, logAction }) {
             'INSERT INTO bank_transfers (company_id, from_account_id, to_account_id, amount, transfer_date, description, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
             [bank.company_id, diff < 0 ? bank.id : null, diff > 0 ? bank.id : null, fromCents(Math.abs(diff)), todayKey(), text(req.body.description, 160) || 'Acerto de saldo', req.user.id],
         );
-        await logAction(req.user, 'SALDO_ACERTADO', `${bank.name}: de ${brl(own.saldo)} para ${brl(req.body.balance)}.`);
+        await logAction(req.user, 'SALDO_ACERTADO', `${bank.name}: de ${brl(own.saldo)} para ${brl(req.body.balance)}.`, { companyId: bank.company_id });
         res.json({ success: true, diferenca: fromCents(diff) });
     }));
 
@@ -171,14 +171,14 @@ module.exports = function createCashRouter({ pool, access, logAction }) {
             'INSERT INTO bank_transfers (company_id, from_account_id, to_account_id, amount, transfer_date, description, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
             [company.id, from.id, to.id, amount, date, text(req.body.description, 160) || null, req.user.id],
         );
-        await logAction(req.user, 'TRANSFERENCIA', `${brl(amount)} de ${from.name} para ${to.name} em ${brDay(date)}.`);
+        await logAction(req.user, 'TRANSFERENCIA', `${brl(amount)} de ${from.name} para ${to.name} em ${brDay(date)}.`, { companyId: company.id });
         res.json({ success: true, id: r.insertId });
     }));
 
     router.delete('/transfers/:id', route(async (req, res) => {
         const row = await access.assertRow(req.user, 'bank_transfers', req.params.id);
         await pool.query('DELETE FROM bank_transfers WHERE id = ?', [row.id]);
-        await logAction(req.user, 'TRANSFERENCIA_EXCLUIDA', `${row.description || 'Transferência'} de ${brl(row.amount)} (${brDay(String(row.transfer_date))}) excluída.`);
+        await logAction(req.user, 'TRANSFERENCIA_EXCLUIDA', `${row.description || 'Transferência'} de ${brl(row.amount)} (${brDay(String(row.transfer_date))}) excluída.`, { companyId: row.company_id });
         res.json({ success: true });
     }));
 

@@ -28,9 +28,9 @@ const PrevisaoPage = () => {
   const { data, error, reload } = useLoad('/cash', { companyId, days, items: 1 });
   const cash = useMemo(() => (data && late ? withLate(data) : data), [data, late]);
 
-  if (!base.tem_contas) return <EmptyState title="A previsão nasce das contas" description="Digite o que há para pagar e receber, ou traga os custos de Preços. O saldo de cada dia aparece aqui." action={<ButtonLink to="/caixa" variant="primary">Abrir as contas</ButtonLink>} />;
+  if (!base.tem_contas) return <EmptyState title="A previsão nasce das contas" description="Com as contas a pagar e a receber cadastradas, o saldo de cada dia aparece aqui." action={<ButtonLink edits to="/caixa" variant="primary">Abrir as contas</ButtonLink>} />;
   // Sem o saldo dos bancos, a conta começaria do zero e acusaria uma falta que não existe.
-  if (banks.length === 0) return <EmptyState title="Falta o saldo dos bancos" description="As contas já estão aqui. Com o que há hoje em cada banco, a previsão mostra se o dinheiro vai dar." action={<ButtonLink to="/caixa/bancos" variant="primary">Cadastrar banco</ButtonLink>} />;
+  if (banks.length === 0) return <EmptyState title="Falta o saldo dos bancos" description="As contas já estão aqui. Com o que há hoje em cada banco, a previsão mostra se o dinheiro vai dar." action={<ButtonLink edits to="/caixa/bancos" variant="primary">Cadastrar banco</ButtonLink>} />;
   if (error && !data) return <LoadError onRetry={reload}>{error}</LoadError>;
 
   const picker = <Segmented label="Quantos dias" value={days} onChange={setDays} items={[{ id: '30', label: '30 dias' }, { id: '60', label: '60 dias' }, { id: '90', label: '90 dias' }]} />;

@@ -14,7 +14,7 @@ const MissingBase = ({ result, product, channel, editor }) => {
       <Panel className="!p-6 sm:!p-8">
         <h2 className="text-lg font-heavy">{name} ainda não tem preço</h2>
         <p className="mt-2 text-ink-2 max-w-[62ch]">Falta a ficha técnica: os componentes do modelo dão o custo de compra, que é o ponto de partida do preço.</p>
-        <ButtonLink to={`/precos/fichas/${product.id}`} variant="primary" className="mt-5">Preencher a ficha técnica</ButtonLink>
+        <ButtonLink edits to={`/precos/fichas/${product.id}`} variant="primary" className="mt-5">Preencher a ficha técnica</ButtonLink>
       </Panel>
     );
   }

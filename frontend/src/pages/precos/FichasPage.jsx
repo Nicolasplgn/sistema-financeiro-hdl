@@ -5,7 +5,8 @@ import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import http, { errorMessage } from '../../services/http';
-import { Alert, Badge, Button, EmptyState, Field, IconButton, Input, Loading, Modal, Panel, Section, SheetLegend } from '../../components/ui';
+import { Alert, Badge, Button, CanEdit, EmptyState, Field, IconButton, Input, Loading, Modal, Panel, Section, SheetLegend } from '../../components/ui';
+import { useReadOnly } from '../../components/ui/readOnly';
 import { useConfirm } from '../../components/ui/useConfirm';
 import { CalcCell, NumberCell, SelectCell, SheetFrame, TextCell } from '../../components/ui/sheet';
 import { cx } from '../../utils/cx';
@@ -28,6 +29,7 @@ const AddComponentRow = ({ materials, onAdd, colSpan }) => {
 };
 
 const Ficha = ({ ctx, product }) => {
+  const readOnly = useReadOnly();
   const { materials, painel, reload, enqueue, companyId } = ctx;
   const [confirm, confirmDialog] = useConfirm();
   const [data, setData] = useState(null);
@@ -97,10 +99,10 @@ const Ficha = ({ ctx, product }) => {
       {confirmDialog}
       <Panel className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-6">
         <div className="space-y-4">
-          <Field label="Nome do modelo"><Input key={product.name} defaultValue={product.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== product.name) act(() => http.put(`/products/${product.id}`, { name: v })); }} /></Field>
+          <Field label="Nome do modelo"><Input key={product.name} readOnly={readOnly} defaultValue={product.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== product.name) act(() => http.put(`/products/${product.id}`, { name: v })); }} /></Field>
           <div className="flex items-end gap-3">
-            <Field label="Código" className="w-[140px]"><Input key={product.sku} defaultValue={product.sku || ''} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (product.sku || '')) act(() => http.put(`/products/${product.id}`, { sku: v })); }} /></Field>
-            <Button variant="danger-ghost" icon={Trash2} className="!h-11" onClick={removeProduct}>Excluir modelo</Button>
+            <Field label="Código" className="w-[140px]"><Input key={product.sku} readOnly={readOnly} defaultValue={product.sku || ''} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (product.sku || '')) act(() => http.put(`/products/${product.id}`, { sku: v })); }} /></Field>
+            <Button edits variant="danger-ghost" icon={Trash2} className="!h-11" onClick={removeProduct}>Excluir modelo</Button>
           </div>
         </div>
         <div className="lg:border-l lg:border-line lg:pl-6">
@@ -113,7 +115,7 @@ const Ficha = ({ ctx, product }) => {
         </div>
       </Panel>
 
-      <Section title={plural(linhas.length, 'componente', 'componentes')} description="Digite o valor sem IPI na coluna do importado ou na do nacional: ela define o crédito de ICMS." actions={<SheetLegend />}>
+      <Section title={plural(linhas.length, 'componente', 'componentes')} description={readOnly ? 'O valor de cada componente, sem IPI, e o crédito de imposto que ele gera.' : 'Digite o valor sem IPI na coluna do importado ou na do nacional: ela define o crédito de ICMS.'} actions={<SheetLegend />}>
         <SheetFrame maxHeight="70vh">
           <table className={cx('sheet min-w-[1180px]', saving && 'opacity-70')}>
             <thead className="sticky top-0 z-[3]">
@@ -137,9 +139,9 @@ const Ficha = ({ ctx, product }) => {
                 const m = materialById.get(l.material_id);
                 return (
                   <tr key={`${l.material_id}-${index}`}>
-                    <td className="input sticky-col">
+                    <td className={readOnly ? 'cell sticky-col' : 'input sticky-col'}>
                       <div className="flex items-center">
-                        <input className="sheet-input" aria-label="Componente" defaultValue={l.nome} key={l.nome} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== l.nome) updateMaterial(l.material_id, { name: v }); }} onKeyDown={moveOnKey} />
+                        {readOnly ? <span className="flex-1">{l.nome}</span> : <input className="sheet-input" aria-label="Componente" defaultValue={l.nome} key={l.nome} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== l.nome) updateMaterial(l.material_id, { name: v }); }} onKeyDown={moveOnKey} />}
                         {m?.used_in > 1 && <span title={`Usado em ${m.used_in} fichas: mudar aqui muda o custo de todas`}><Badge tone="warn" className="mr-2">{m.used_in} fichas</Badge></span>}
                       </div>
                     </td>
@@ -153,11 +155,11 @@ const Ficha = ({ ctx, product }) => {
                     <CalcCell value={l.cofins_importado + l.cofins_nacional} />
                     <CalcCell value={l.ipi} />
                     <CalcCell value={l.icms_importado + l.icms_nacional} />
-                    <td className="cell !px-1 text-center"><IconButton size="sm" variant="danger" icon={Trash2} label={`Tirar ${l.nome} da ficha`} disabled={saving} onClick={() => removeLine(l.material_id, index)} /></td>
+                    <td className="cell !px-1 text-center"><IconButton edits size="sm" variant="danger" icon={Trash2} label={`Tirar ${l.nome} da ficha`} disabled={saving} onClick={() => removeLine(l.material_id, index)} /></td>
                   </tr>
                 );
               })}
-              <AddComponentRow materials={materials} onAdd={addComponent} colSpan={11} />
+              <CanEdit><AddComponentRow materials={materials} onAdd={addComponent} colSpan={11} /></CanEdit>
               <tr className="total">
                 <td className="cell sticky-col">Total</td><td className="cell" /><td className="cell" />
                 <td className="cell text-right num">{money(t.importado)}</td><td className="cell text-right num">{money(t.nacional)}</td><td className="cell" />
@@ -167,13 +169,14 @@ const Ficha = ({ ctx, product }) => {
             </tbody>
           </table>
         </SheetFrame>
-        <p className="mt-3 text-sm text-ink-2 max-w-[80ch]">O valor de um componente é o mesmo em todas as fichas. Se ele está marcado com “fichas”, mudar o valor aqui muda o custo de todos esses modelos.</p>
+        <CanEdit><p className="mt-3 text-sm text-ink-2 max-w-[80ch]">O valor de um componente é o mesmo em todas as fichas. Se ele está marcado com “fichas”, mudar o valor aqui muda o custo de todos esses modelos.</p></CanEdit>
       </Section>
     </div>
   );
 };
 
 const Catalog = ({ ctx }) => {
+  const readOnly = useReadOnly();
   const { materials, run, companyId } = ctx;
   const [confirm, confirmDialog] = useConfirm();
   const [query, setQuery] = useState('');
@@ -204,10 +207,10 @@ const Catalog = ({ ctx }) => {
                 <NumberCell value={Number(m.price)} format="money3" label="Valor sem IPI" min={0} onCommit={(v) => update(m, { price: v })} />
                 <NumberCell value={Number(m.ipi_percent)} format="percent" label="IPI" min={0} onCommit={(v) => update(m, { ipi_percent: v })} />
                 <CalcCell format="int" value={m.used_in} />
-                <td className="cell !px-1 text-center"><IconButton size="sm" variant="danger" icon={Trash2} label={`Excluir ${m.name}`} disabled={m.used_in > 0} onClick={() => remove(m)} /></td>
+                <td className="cell !px-1 text-center"><IconButton edits size="sm" variant="danger" icon={Trash2} label={`Excluir ${m.name}`} disabled={m.used_in > 0} onClick={() => remove(m)} /></td>
               </tr>
             ))}
-            {!query && (
+            {!query && !readOnly && (
               <tr>
                 <TextCell key={`novo-${materials.length}`} className="sticky-col" value="" placeholder="Novo componente…" label="Novo componente" onCommit={(v) => v && run(() => http.post('/materials', { company_id: companyId, name: v, price: 0, ipi_percent: 0, is_national: true }), parts)} />
                 <td colSpan={6} className="calc" />
@@ -259,10 +262,10 @@ const FichasPage = () => {
             {p.sku || p.name.slice(0, 18)}{p.itens === 0 && <span className="ml-1.5 font-normal opacity-80">vazia</span>}
           </Link>
         ))}
-        <Button icon={Plus} onClick={() => setCreating(true)}>Novo modelo</Button>
+        <Button edits icon={Plus} onClick={() => setCreating(true)}>Novo modelo</Button>
         <Link to="/precos/fichas/componentes" aria-current={catalog ? 'page' : undefined} className={cx(chip(catalog), 'sm:ml-auto')}>Catálogo de componentes</Link>
       </nav>
-      {catalog ? <Catalog ctx={ctx} /> : product ? <Ficha key={product.id} ctx={ctx} product={product} /> : <EmptyState title="Nenhum modelo ainda" description="A ficha técnica lista os componentes de cada modelo e dá o custo de compra." action={<Button variant="primary" onClick={() => setCreating(true)}>Criar o primeiro modelo</Button>} />}
+      {catalog ? <Catalog ctx={ctx} /> : product ? <Ficha key={product.id} ctx={ctx} product={product} /> : <EmptyState title="Nenhum modelo ainda" description="A ficha técnica lista os componentes de cada modelo e dá o custo de compra." action={<Button edits variant="primary" onClick={() => setCreating(true)}>Criar o primeiro modelo</Button>} />}
       <NewModel key={String(creating)} open={creating} onClose={() => setCreating(false)} onCreate={create} />
     </div>
   );

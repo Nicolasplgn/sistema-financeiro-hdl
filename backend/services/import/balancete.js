@@ -19,6 +19,7 @@ const { HttpError } = require('../../lib/http');
 const { sheetRows, isExcel } = require('./sheet');
 const { LINES, lineOf } = require('../finance/lines');
 const { classifyExpense, classifyOtherRevenue, fixMojibake } = require('../dre/engine');
+const { findCnpj } = require('../../lib/cnpj');
 
 /** Conta que não entra no resultado (banco, clientes, estoque, encerramento). */
 const OUT = 'fora';
@@ -107,7 +108,14 @@ function findHeader(rows) {
         const pairs = (a, b, kind) => cells.map((c, first) => ({ index: i, cells, first, second: cells.findIndex((x, k) => k > first && b.test(x)), kind }))
             .filter((x) => a.test(cells[x.first]) && x.second > 0 && !/SALDO/.test(cells[x.first]) && !/SALDO/.test(above[x.first] ?? ''));
         const found = [...pairs(/\bDEB(ITOS?)?\b/, /\bCRED(ITOS?)?\b/, 'debito-credito'), ...pairs(/\bENTRADAS?\b/, /\bSAIDAS?\b/, 'entrada-saida')];
-        if (found.length === 0) continue;
+        if (found.length === 0) {
+            // "Saldo anterior, Saldo débito, Saldo crédito, Saldo atual": aí os do meio são o movimento.
+            // Só entre os dois saldos, e `assertIdentity` ainda confere a conta: anterior + débito − crédito = atual.
+            const at = (re) => cells.findIndex((c) => re.test(c));
+            const [previous, debit, credit, current] = [/^SALDO.*(ANT|INICIAL)/, /^SALDO.*\bDEB(ITOS?)?\b/, /^SALDO.*\bCRED(ITOS?)?\b/, /^SALDO.*(ATUAL|FINAL)/].map(at);
+            if (previous >= 0 && debit > previous && credit > debit && current > credit) return { index: i, cells, first: debit, second: credit, kind: 'debito-credito', mustFit: true };
+            continue;
+        }
         if (found.length === 1) return found[0];
         // Saldo anterior, movimento e saldo atual, cada um com débito e crédito: só o movimento serve.
         const title = (k) => { for (let c = k; c > 0; c--) if (above[c]) return above[c]; return ''; };
@@ -141,6 +149,8 @@ function findColumns(rows) {
     const header = findHeader(rows);
     if (!header) {
         // Sem cabeçalho: código; classificação; tipo; descrição; entrada; saída; saldo.
+        const numeric = columnsByIdentity(rows);
+        if (numeric) return numeric;
         const wide = rows.filter((r) => r.length >= 6 && isCode(r[1]));
         if (wide.length === 0) {
             const onlyBalance = rows.slice(0, 80).some((r) => r.filter((c) => clean(c).length < 40).some((c) => /^SALDO/.test(fold(c))));
@@ -150,7 +160,7 @@ function findColumns(rows) {
         }
         return { start: 0, first: 4, second: 5, kind: 'entrada-saida', code: 1, name: 3, type: 2, previous: -1, balance: 6, shifted: true };
     }
-    const { cells, index, first, second, kind } = header;
+    const { cells, index, first, second, kind, mustFit = false } = header;
     const body = rows.slice(index + 1);
     const values = new Set([first, second, ...cells.map((c, i) => (/SALDO|\bDEB|\bCRED|\bENTRADA|\bSAIDA/.test(c) ? i : -1))]);
     const width = Math.max(...rows.slice(index, index + 200).map((r) => r.length));
@@ -168,13 +178,93 @@ function findColumns(rows) {
     if (!code) fail('Achei os valores, mas não o código das contas (como 3.1.01). Exporte o balancete com a classificação.');
     const name = best(score.filter((s) => s.i !== code.i && s.texts > 0), 'texts');
     const at = alignValues(body, cells, [...values].filter((i) => i >= 0).sort((a, b) => a - b), { code: code.i, name: name?.i ?? -1 });
+    // Título numa coluna e valor em outra, sem dar para ligar pela ordem: só vale se a conta do saldo fechar.
+    const filled = (i) => body.some((r) => isCode(r[code.i]) && clean(r[i]) !== '' && parseValue(r[i]) !== null);
+    if (!filled(at(first)) || !filled(at(second))) {
+        const deduced = columnsByIdentity(rows, index + 1);
+        if (deduced) return { ...deduced, type: cells.findIndex((c) => /^(S|T|TIPO|TP|S\/A|A\/S)\.?$/.test(c)) };
+    }
     return {
         start: index + 1, first: at(first), second: at(second), kind, code: code.i, name: name?.i ?? -1,
         type: cells.findIndex((c) => /^(S|T|TIPO|TP|S\/A|A\/S)\.?$/.test(c)),
         previous: at(cells.findIndex((c) => /SALDO.*(ANT|INICIAL)/.test(c))),
-        balance: at(cells.findIndex((c, i) => /SALDO/.test(c) && !/ANT|INICIAL/.test(c) && i > Math.min(first, second))),
-        shifted: false,
+        balance: at(cells.findIndex((c, i) => /SALDO/.test(c) && !/ANT|INICIAL|\bDEB|\bCRED/.test(c) && i > Math.min(first, second))),
+        shifted: false, mustFit, moved: at(first) !== first || at(second) !== second,
     };
+}
+
+// ------------------------------------------------------------------ saldo anterior + débito − crédito = saldo atual
+
+const near = (a, b) => Math.abs(cents(a) - cents(b)) <= 2;
+/** A conta fecha de um jeito (saldo com sinal) ou do outro (saldo sem sinal, em conta de natureza credora). */
+const closes = ({ previous, first, second, balance }) => {
+    const move = first - second;
+    return [previous + move, previous - move, -previous + move].some((v) => near(Math.abs(v), Math.abs(balance)));
+};
+/** Só o movimento que muda o saldo prova alguma coisa: com débito igual ao crédito, qualquer ordem fecha. */
+const proves = (a) => a.previous !== null && a.balance !== null && !near(a.first, a.second) && !(near(a.previous, 0) && near(a.balance, 0));
+
+/**
+ * Débito e crédito trocados também fecham a conta de cima. Quem desfaz a dúvida é
+ * o Ativo, que cresce no débito: > 0 se as colunas estão certas, < 0 se trocadas,
+ * 0 se o arquivo não tem Ativo para dizer.
+ */
+function direction(accounts) {
+    const root = accounts.find((a) => roleOf(a.name)?.role === 'ativo');
+    if (!root) return 0;
+    const top = (code) => (/[./-]/.test(code) || /[./-]/.test(accounts.map((a) => a.code).join('')) ? code.split(/[./-]/)[0].replace(/^0+(?=\d)/, '') : code[0]);
+    return accounts.filter((a) => proves(a) && top(a.code) === top(root.code)).reduce((sum, { previous, first, second, balance }) => {
+        const straight = near(previous + first - second, balance);
+        const reversed = near(previous - first + second, balance);
+        return sum + (straight === reversed ? 0 : straight ? 1 : -1);
+    }, 0);
+}
+
+/** Parte das contas com movimento em que o saldo fecha. Null = o arquivo não traz como conferir. */
+function identity(accounts) {
+    const known = accounts.filter(proves);
+    return known.length < 3 ? null : known.filter(closes).length / known.length;
+}
+
+/**
+ * Arquivo sem títulos (texto puro): as quatro últimas colunas de números, se a
+ * conta do saldo fechar em quase todas as linhas. Se não fechar, não adivinha.
+ */
+function columnsByIdentity(rows, start = 0) {
+    const body = rows.slice(start).filter((r) => r.some(isCode) && r.some(isText));
+    if (body.length < 5) return null;
+    const width = Math.max(...body.map((r) => r.length));
+    const share = (test) => [...Array(width).keys()].map((i) => body.filter((r) => test(r[i])).length / body.length);
+    const money = share((v) => typeof v === 'number' || (clean(v) !== '' && !isText(v) && parseValue(v) !== null && /[.,]\d{2}\s*[DC]?\)?-?$/i.test(clean(v))));
+    const values = money.map((v, i) => (v >= 0.5 ? i : -1)).filter((i) => i >= 0);
+    if (values.length !== 4) return null;
+    const codes = share((v) => isCode(v));
+    const dotted = share((v) => /^\d+[.]\d/.test(clean(v)));
+    const top = (list, except = []) => list.map((v, i) => [v, i]).filter(([, i]) => !values.includes(i) && !except.includes(i)).sort((a, b) => b[0] - a[0])[0] ?? [0, -1];
+    const code = top(dotted)[0] >= 0.3 ? top(dotted)[1] : top(codes)[1];
+    const name = top(share(isText), [code])[1];
+    if (code < 0 || name < 0) return null;
+    const [previous, first, second, balance] = values;
+    const col = { start, first, second, kind: 'debito-credito', code, name, type: -1, previous, balance, shifted: false, mustFit: true };
+    const accounts = readAccounts(rows, col);
+    const fit = identity(accounts);
+    // Sem título nenhum, só o Ativo diz qual das duas colunas do meio é o débito.
+    const side = direction(accounts);
+    if (fit === null || fit < 0.95 || side === 0) return null;
+    return side > 0 ? col : { ...col, first: second, second: first };
+}
+
+/**
+ * Quando as colunas foram deduzidas (título de "saldo", valor ao lado do título,
+ * arquivo sem títulos), a conta do saldo precisa fechar: trocadas, dariam um mês
+ * errado sem ninguém perceber. Com títulos claros, vira só um aviso.
+ */
+function assertIdentity(accounts, col) {
+    const fit = identity(accounts);
+    if ((col.mustFit && (fit === null || fit < 0.95)) || (col.moved && fit !== null && fit < 0.5) || ((col.mustFit || col.moved) && direction(accounts) < 0)) {
+        fail('Achei as colunas, mas saldo anterior, débito, crédito e saldo atual não fecham entre si. Exporte de novo o balancete com essas quatro colunas, sem outras no meio.');
+    }
+    return fit;
 }
 
 function readAccounts(rows, col) {
@@ -278,7 +368,7 @@ function treeOf(accounts, dotted, flat = false) {
 
 const RETURNS = /DEVOLUC|CANCELAD|CANCELAMENT|ABATIMENT|DESCONTOS? INCONDICIONA/;
 /** Nomes que já dizem que o valor diminui: não precisam de aviso. */
-const EXPECTED_NEGATIVE = /DEVOLUC|ESTORNO|CANCELA|ABATIMENT|RECUPERAC|(SOBRE|S\/) COMPRAS?/;
+const EXPECTED_NEGATIVE = /DEVOLUC|ESTORNO|CANCELA|ABATIMENT|RECUPERAC|ESTOQUES? FINA|(SOBRE|S\/) COMPRAS?/;
 const DEDUCTIONS = /DEDUC|(DEVOLUC|CANCELAMENT|ABATIMENT).*(VENDA|RECEITA|SERVICO)|VENDAS? CANCELAD|(IMPOSTO|TRIBUTO|CONTRIBUIC).*(SOBRE|S\/|INCIDENTE).*(VENDA|FATURAMENTO|RECEITA|SERVICO)/;
 const STRONG = [['receita', /\bRECEITAS?\b|\bFATURAMENTO\b/], ['custo', /\bCUSTOS?\b|\bC[PM]V\b|\bCSP\b|GASTOS GERAIS DE (FABRIC|PRODUC)/], ['despesa', /\bDESPESAS?\b/]];
 const WEAK = [['receita', /^(RE)?VENDAS?\b/], ['custo', /^COMPRAS?\b|MATERIAS?.PRIMAS?|MAO DE OBRA DIRETA|\bINSUMOS?\b|(SOBRE|S\/|DE) COMPRAS?\b/], ['despesa', /^GASTOS?\b/]];
@@ -540,42 +630,24 @@ const isRevenue = (line) => LINES.some((l) => l.type === 'REVENUE' && l.id === l
 /** Valor da conta na linha escolhida, com o sinal certo. */
 function valueIn(account, line) {
     if (line === OUT || !line) return 0;
+    // DRE que escreve tudo positivo e conta sem grupo: o lado só se sabe pelo lugar escolhido.
+    if (account.livre) return Math.abs(account.debito - account.credito);
     if (line === 'capital') return account.saldo ? account.debito : Math.abs(account.debito - account.credito);
     const v = (cents(account.credito) - cents(account.debito)) / 100;
     return isRevenue(line) ? v : v === 0 ? 0 : -v;
 }
 
 /**
- * Lê o arquivo inteiro. Não grava nada.
- * @returns {{ mes, mes_certo, cnpj, contas: Array<{ id, codigo, nome, grupo, debito, credito, saldo, linha, motivo, nota, conferir }>, confere, avisos }}
+ * Onde cada conta entra. Cada `leaf` traz nome, código, grupos acima, débito e crédito.
+ * `known(leaf)` devolve a linha quando já se sabe de outro jeito.
  */
-function read(buffer, filename) {
-    let rows;
-    try { rows = rowsOf(buffer); } catch (e) { fail(e.status ? e.message : 'Não consegui abrir este arquivo. Ele é um CSV ou Excel?'); }
-    const { month, sure } = findMonth(rows, filename);
-    const col = findColumns(rows);
-    const { leaves, groups } = leavesOf(readAccounts(rows, col));
-    for (const l of leaves) l.structural = structuralRole(l);
-
-    const hasBalanceSheet = leaves.some((l) => PATRIMONIAL.has(l.structural));
-    const first = leaves.filter((l) => l.top === '1');
-    const firstRoles = first.map((l) => l.structural ?? roleOf(l.name)?.role).filter(Boolean);
-    const managerial = !hasBalanceSheet && firstRoles.length > 0 && firstRoles.filter((r) => r === 'receita' || r === 'deducao').length / first.length > 0.5;
-    const topRole = (l) => { const r = l.path[0] ?? (l.parts.length === 1 ? l : null); const role = r ? roleOf(r.name)?.role : null; return role === 'misto' ? null : role; };
-    const fits = (l) => managerial && MANAGERIAL[l.top] && (!topRole(l) || MANAGERIAL[l.top].includes(topRole(l)));
-
-    // No plano gerencial, o número do grupo também ajuda a descobrir o lado do débito.
-    if (managerial) for (const l of leaves) if (!l.structural && fits(l)) l.structural = MANAGERIAL[l.top][0] ?? null;
-    setSides(leaves, col.kind, managerial);
-    assertNotClosed(leaves);
+function placeAccounts(leaves, known = () => null) {
     const majority = groupMajority(leaves);
-
-    const contas = leaves.filter((l) => Math.abs(l.first) + Math.abs(l.second) > 0.004).map((l) => {
+    const contas = leaves.filter((l) => Math.abs(l.debit) + Math.abs(l.credit) > 0.004).map((l) => {
         const saldoGroup = PATRIMONIAL.has(majority.get(l.top));
         let role = l.structural;
-        let suggestion;
-        if (fits(l)) suggestion = managerialLine(l, topRole(l));
-        else {
+        let suggestion = known(l);
+        if (!suggestion) {
             const sure = role || (saldoGroup && l.path.length === 0);
             if (!role) role = sure ? 'ativo' : roleByName(l);
             suggestion = lineFor(l, role);
@@ -588,7 +660,7 @@ function read(buffer, filename) {
             }
         }
         return {
-            id: l.id, codigo: l.code, nome: l.name, grupo: l.path.map((g) => g.name), debito: l.debit, credito: l.credit,
+            id: l.id, codigo: l.code, nome: l.name, grupo: l.path.map((g) => g.name), debito: l.debit, credito: l.credit, ...(l.free ? { livre: true } : {}),
             saldo: PATRIMONIAL.has(role), linha: suggestion.line, motivo: suggestion.why, nota: l.note, conferir: Boolean(l.guessed),
         };
     });
@@ -605,6 +677,37 @@ function read(buffer, filename) {
         } else if (c.linha && c.linha !== OUT && valueIn(c, c.linha) < 0 && !EXPECTED_NEGATIVE.test(fold(c.nome))) c.nota ??= 'Está do lado contrário: entra diminuindo.';
         c.conferir ||= Boolean(c.nota) && c.linha !== OUT;
     }
+    return contas;
+}
+
+/**
+ * Lê o arquivo inteiro. Não grava nada.
+ * @returns {{ mes, mes_certo, cnpj, contas: Array<{ id, codigo, nome, grupo, debito, credito, saldo, linha, motivo, nota, conferir }>, confere, avisos }}
+ */
+function read(buffer, filename) {
+    let rows;
+    try { rows = rowsOf(buffer); } catch (e) { fail(e.status ? e.message : 'Não consegui abrir este arquivo. Ele é um CSV ou Excel?'); }
+    const { month, sure } = findMonth(rows, filename);
+    const col = findColumns(rows);
+    const headerEnd = Math.min(20, col.start > 0 ? col.start - 1 : Math.max(0, rows.findIndex((r) => r.some(isCode) && r.some(isText))));
+    const accounts = readAccounts(rows, col);
+    const fit = assertIdentity(accounts, col);
+    const { leaves, groups } = leavesOf(accounts);
+    for (const l of leaves) l.structural = structuralRole(l);
+
+    const hasBalanceSheet = leaves.some((l) => PATRIMONIAL.has(l.structural));
+    const first = leaves.filter((l) => l.top === '1');
+    const firstRoles = first.map((l) => l.structural ?? roleOf(l.name)?.role).filter(Boolean);
+    const managerial = !hasBalanceSheet && firstRoles.length > 0 && firstRoles.filter((r) => r === 'receita' || r === 'deducao').length / first.length > 0.5;
+    const topRole = (l) => { const r = l.path[0] ?? (l.parts.length === 1 ? l : null); const role = r ? roleOf(r.name)?.role : null; return role === 'misto' ? null : role; };
+    const fits = (l) => managerial && MANAGERIAL[l.top] && (!topRole(l) || MANAGERIAL[l.top].includes(topRole(l)));
+
+    // No plano gerencial, o número do grupo também ajuda a descobrir o lado do débito.
+    if (managerial) for (const l of leaves) if (!l.structural && fits(l)) l.structural = MANAGERIAL[l.top][0] ?? null;
+    setSides(leaves, col.kind, managerial);
+    assertNotClosed(leaves);
+
+    const contas = placeAccounts(leaves, (l) => (fits(l) ? managerialLine(l, topRole(l)) : null));
 
     const relevant = contas.filter((c) => c.linha !== OUT && (c.linha === null || Math.abs(valueIn(c, c.linha)) >= 0.005));
     if (!relevant.some((c) => c.linha !== 'capital')) fail('Não achei contas de receita, custo ou despesa com movimento. Confira se o balancete não é só de ativo e passivo.');
@@ -614,11 +717,14 @@ function read(buffer, filename) {
     const over = groups.find((g) => g.over);
     const avisos = [
         ...(complete && !balanced ? ['Os débitos e os créditos do arquivo não fecham: pode faltar conta nele.'] : []),
+        ...(fit !== null && fit < 0.95 ? ['Em algumas contas, o saldo anterior mais o movimento não dá o saldo atual. Confira os valores.'] : []),
         ...(over ? [`As contas de "${over.name}" somam mais que o total do grupo: pode haver conta repetida no arquivo.`] : []),
     ];
     return {
         mes: month, mes_certo: sure,
-        cnpj: rows.slice(0, 20).flat().map((c) => String(c).match(/\d{2}\.?\d{3}\.?\d{3}\/\d{4}-?\d{2}/)?.[0]).find(Boolean) ?? null,
+        // Só o que vem antes das contas: a coluna "Participante" traz o CNPJ de clientes e fornecedores.
+        cnpj: rows.slice(0, headerEnd).flat().map(findCnpj).find(Boolean) ?? null,
+        topo: rows.slice(0, headerEnd).map((r) => r.map(clean).filter(Boolean).join(' ')).join(' ').slice(0, 600),
         contas: [...relevant, ...contas.filter((c) => c.linha === OUT)],
         confere: complete ? balanced : null,
         avisos,
@@ -667,4 +773,8 @@ function resolve(reading, choices = {}) {
     };
 }
 
-module.exports = { read, resolve, valueIn, parseValue, roleOf, OUT };
+module.exports = {
+    read, resolve, valueIn, parseValue, roleOf, OUT,
+    // A DRE pronta (dreFile.js) usa as mesmas regras.
+    rowsOf, fail, clean, fold, cents, isCode, isText, CODE_AND_NAME, monthsIn, findHeader, structuralRole, roleByName, placeAccounts, isRevenue, FINANCIAL_INCOME, RETURNS,
+};

@@ -6,7 +6,6 @@ const { entryTotals, sumTotals, byMonth } = require('../services/finance/totals'
 const { buildOverview, monthRange, monthStatus } = require('../services/finance/overview');
 const { buildHealth, nextByTrend } = require('../services/finance/health');
 const dre = require('../services/dre/engine');
-const dreSpreadsheet = require('../services/import/dreSpreadsheet');
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.005, `${msg ?? ''} ${a} ≠ ${b}`);
 const entry = (month, fields) => ({ id: month, period_start: `2026-${String(month).padStart(2, '0')}-01`, ...fields });
@@ -73,7 +72,7 @@ test('pendências: cada item diz o que falta e para onde ir', () => {
     });
     const byId = Object.fromEntries(overview.pendencias.map((p) => [p.id.split(':')[0], p]));
     assert.equal(byId.meses.titulo, '3 meses sem lançamento');
-    assert.equal(byId.meses.acao.para, '/resultado/meses/2026-03');
+    assert.equal(byId.meses.acao.para, '/dre/meses/2026-03');
     assert.match(byId.outras.titulo, /Fevereiro tem R\$ 90\.000 em outras receitas/);
     assert.match(byId.prejuizo.titulo, /Fevereiro fechou no vermelho em R\$ 20\.000/);
     assert.equal(byId['precos-sem-base'].titulo, '2 de 4 preços ainda sem cálculo');
@@ -108,20 +107,4 @@ test('saúde: nota pela operação, meta e previsão', () => {
     near(h.meta.por_mes, 3000);
     assert.equal(nextByTrend([]), null);
     assert.equal(buildHealth({ year: 2026, today: '2026-10-05', months: [], total: sumTotals([]), goal: null }).nota, null);
-});
-
-test('DRE em planilha: siglas só como palavra inteira e linhas estranhas são avisadas', () => {
-    const csv = 'Conta;;;Jan;Fev\nReceita de vendas;;;1.000,50;(200,00)\nISS;;;10;0\nComissões;;;5;5\nMistério;;;7;0\nVazia;;;0;0';
-    const r = dreSpreadsheet.parse(Buffer.from(csv), 'dre 2026.csv');
-    assert.equal(r.year, '2026');
-    assert.deepEqual(r.months.map((m) => m.period), ['2026-01', '2026-02']);
-    assert.deepEqual(r.months[0].columns, { revenue_product: 1000.5, tax_icms: 10, expenses_total: 5 });
-    assert.deepEqual(r.ignored, ['Mistério']);
-});
-
-test('DRE anual consolidada entra em dezembro', () => {
-    const csv = ';;;Conta;31/12/2025\nS;;;TOTAL;999\nA;;;Receita de vendas;5.000,00\nA;;;Despesas gerais;(1.000,00)';
-    const r = dreSpreadsheet.parse(Buffer.from(csv), 'x.csv');
-    assert.equal(r.annual, true);
-    assert.deepEqual(r.months.map((m) => [m.period, m.columns]), [['2025-12', { revenue_product: 5000, expenses_total: 1000 }]]);
 });

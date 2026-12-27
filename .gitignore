@@ -20,3 +20,7 @@ backend/.jwt-secret
 
 # Senha do primeiro administrador, gerada num banco vazio
 backend/.primeiro-acesso.txt
+
+# Cópias do banco: têm os dados das empresas
+backend/backups/
+*.sql.gz

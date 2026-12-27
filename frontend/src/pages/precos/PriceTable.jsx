@@ -28,7 +28,7 @@ const PriceTable = ({ painel, selected, onOpen }) => {
   return (
     <Section title={`${done} de ${precos.length} preços calculados`} description="Preço sem IPI, com o preço com IPI embaixo quando há. Clique em um para abrir.">
       {done < precos.length && reasons.length > 0 && (
-        <Alert tone="warning" className="mb-4" action={<ButtonLink to="/precos/canais" size="sm">Completar canais e rateio</ButtonLink>}>
+        <Alert tone="warning" className="mb-4" action={<ButtonLink edits to="/precos/canais" size="sm">Completar canais e rateio</ButtonLink>}>
           {reasons.join(', e ')}. Sem isso o sistema não sabe quanto da estrutura cabe em cada peça.
         </Alert>
       )}

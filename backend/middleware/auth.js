@@ -13,11 +13,11 @@ const passwordMark = (user) => crypto.createHash('sha256').update(String(user.pa
 
 /** O que a tela pode saber de um usuário (nunca a senha). */
 const publicUser = (u) => ({
-    id: u.id, full_name: u.full_name, email: u.email, role: u.role, company_id: u.company_id, max_companies: u.max_companies,
+    id: u.id, full_name: u.full_name, email: u.email, role: u.role, company_id: u.company_id ?? null, office_id: u.office_id ?? null, max_companies: u.max_companies,
 });
 
-/** O acesso "Consulta" só lê. Exceções: trocar a própria senha e simular preço, que não grava. */
-const READ_ONLY_POSTS = new Set(['/api/auth/change-password', '/api/pricing/simulate']);
+/** O acesso "Consulta" só lê. Exceções: trocar a própria senha, simular preço (não grava) e pedir um mês à contabilidade. */
+const READ_ONLY_POSTS = new Set(['/api/auth/change-password', '/api/pricing/simulate', '/api/requests', '/api/requests/cancel']);
 const blockReadOnly = (req, res, next) => {
     if (req.user.role === 'CLIENT' && req.method !== 'GET' && !READ_ONLY_POSTS.has(req.path)) {
         res.status(403).json({ error: 'Seu acesso é só de consulta. Peça a alteração ao administrador.' });
@@ -34,10 +34,20 @@ function createAuth({ pool, secret }) {
         { expiresIn },
     );
 
+    /** O escritório suspenso fecha a porta para a equipe e para os clientes dele. */
+    const officeOpen = async (user) => {
+        if (user.role === 'SUPER_ADMIN' || !(user.office_id || user.company_id)) return true;
+        const [rows] = await pool.execute(
+            user.office_id ? 'SELECT is_active FROM offices WHERE id = ?' : 'SELECT o.is_active FROM offices o JOIN companies c ON c.office_id = o.id WHERE c.id = ?',
+            [user.office_id || user.company_id],
+        );
+        return rows.length === 0 ? !user.office_id : Number(rows[0].is_active) !== 0;
+    };
+
     const loadActive = async (id, mark) => {
         const [rows] = await pool.execute('SELECT * FROM users WHERE id = ?', [id]);
         const user = rows[0];
-        if (!user || Number(user.is_active) === 0 || mark !== passwordMark(user)) throw new jwt.JsonWebTokenError('sessão encerrada');
+        if (!user || Number(user.is_active) === 0 || mark !== passwordMark(user) || !await officeOpen(user)) throw new jwt.JsonWebTokenError('sessão encerrada');
         return user;
     };
 
@@ -58,7 +68,7 @@ function createAuth({ pool, secret }) {
         }
     };
 
-    return { sign, authenticate, publicUser };
+    return { sign, authenticate, publicUser, officeOpen };
 }
 
 module.exports = { createAuth, publicUser, blockReadOnly };

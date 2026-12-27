@@ -13,6 +13,7 @@ const { buildOverview } = require('../services/finance/overview');
 const { buildHealth } = require('../services/finance/health');
 const { groupAccounts, rankPartners, expenseCoverage } = require('../services/finance/details');
 const { createMonths } = require('../services/finance/months');
+const { extrasOf } = require('../services/security/access');
 const { createPricingService } = require('../services/PricingService');
 const { todayKey } = require('../lib/dates');
 
@@ -47,7 +48,7 @@ module.exports = function createFinanceRouter({ pool, access, logAction }) {
             const companyId = scope.ids[0];
             const [coverage, painel, [dismissed]] = await Promise.all([
                 months.details(entries).then((details) => expenseCoverage(entries, details)),
-                pricing.getPainel(companyId),
+                extrasOf(scope.companies[0]).precos ? pricing.getPainel(companyId) : null,
                 pool.execute('SELECT notice_id FROM dismissed_notices WHERE company_id = ?', [companyId]),
             ]);
             extra = { coverage, painel, dismissed: new Set(dismissed.map((d) => d.notice_id)) };
@@ -75,7 +76,7 @@ module.exports = function createFinanceRouter({ pool, access, logAction }) {
         const id = String(req.body.id ?? '');
         if (!/^[a-z-]+:[\w:.-]+$/.test(id) || id.length > 80) throw new HttpError(400, 'Aviso inválido.');
         await pool.execute('INSERT IGNORE INTO dismissed_notices (company_id, notice_id, user_id) VALUES (?, ?, ?)', [company.id, id, req.user.id]);
-        await logAction(req.user, 'AVISO_CONFERIDO', `Aviso "${id}" marcado como conferido em ${company.name}.`);
+        await logAction(req.user, 'AVISO_CONFERIDO', `Aviso "${id}" marcado como conferido em ${company.name}.`, { companyId: company.id });
         res.json({ success: true });
     }));
 
@@ -134,7 +135,7 @@ module.exports = function createFinanceRouter({ pool, access, logAction }) {
         if (amount <= 0) throw new HttpError(400, 'Informe um valor de meta maior que zero.');
         await pool.execute('DELETE FROM budget_goals WHERE company_id = ? AND year = ?', [company.id, year]);
         await pool.execute('INSERT INTO budget_goals (company_id, year, planned_amount) VALUES (?, ?, ?)', [company.id, year, amount]);
-        await logAction(req.user, 'META_DEFINIDA', `Meta de ${year} de ${company.name}: ${amount.toFixed(2)}.`);
+        await logAction(req.user, 'META_DEFINIDA', `Meta de ${year} de ${company.name}: ${amount.toFixed(2)}.`, { companyId: company.id });
         res.json({ success: true });
     }));
 
@@ -142,7 +143,7 @@ module.exports = function createFinanceRouter({ pool, access, logAction }) {
         const company = await access.assertCompany(req.user, req.query.companyId);
         const year = yearOf(req.query.year);
         await pool.execute('DELETE FROM budget_goals WHERE company_id = ? AND year = ?', [company.id, year]);
-        await logAction(req.user, 'META_REMOVIDA', `Meta de ${year} de ${company.name} removida.`);
+        await logAction(req.user, 'META_REMOVIDA', `Meta de ${year} de ${company.name} removida.`, { companyId: company.id });
         res.json({ success: true });
     }));
 

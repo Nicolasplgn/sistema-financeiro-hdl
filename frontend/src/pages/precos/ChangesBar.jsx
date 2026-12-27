@@ -23,12 +23,12 @@ const ChangesBar = ({ sim, product, channel, products, loss, onReset, onSave }) 
       <div className="flex-1 min-w-[240px]">
         <p className="font-semibold">{changes.join('; ')}</p>
         <p className="text-sm opacity-80">
-          {loss ? 'Abaixo do custo: dá para testar, mas não para salvar um lucro negativo.' : channelWide ? `Ao salvar, vale para os ${products} modelos de ${channelLabel(channel)}.` : 'Ainda não foi gravado.'}
+          {!onSave ? 'É só um teste: o seu acesso não grava.' : loss ? 'Abaixo do custo: dá para testar, mas não para salvar um lucro negativo.' : channelWide ? `Ao salvar, vale para os ${products} modelos de ${channelLabel(channel)}.` : 'Ainda não foi gravado.'}
         </p>
       </div>
       <div className="flex gap-2">
         <Button onClick={onReset} className="!bg-transparent !text-canvas !border-current">Desfazer</Button>
-        <Button onClick={save} loading={saving} disabled={loss} className="!bg-canvas !text-ink !border-transparent">Salvar</Button>
+        {onSave && <Button onClick={save} loading={saving} disabled={loss} className="!bg-canvas !text-ink !border-transparent">Salvar</Button>}
       </div>
     </div>
   );
