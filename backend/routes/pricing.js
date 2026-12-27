@@ -8,10 +8,11 @@
 
 const express = require('express');
 
-const { HttpError, route, num, text } = require('../lib/http');
+const { HttpError, route, num, text, monthKey } = require('../lib/http');
 const engine = require('../services/pricing/engine');
 const planilhas = require('../services/pricing/planilhas');
 const { importCadastro } = require('../services/pricing/importer');
+const { createStructure } = require('../services/pricing/structure');
 const {
     createPricingService, CHANNEL_FIELDS, PAYROLL_FIELDS, materialToItem,
 } = require('../services/PricingService');
@@ -44,6 +45,7 @@ const describeChange = (body, painel) => {
 module.exports = function createPricingRouter({ pool, access, upload, logAction }) {
     const router = express.Router();
     const service = createPricingService(pool);
+    const structure = createStructure(pool, service);
 
     const assertCompany = (req, companyId) => access.assertCompany(req.user, companyId);
 
@@ -90,7 +92,7 @@ module.exports = function createPricingRouter({ pool, access, upload, logAction 
     router.delete('/fixed-expenses/:id', route(async (req, res) => {
         const row = await assertRow(req, 'fixed_expenses', req.params.id);
         await pool.execute('DELETE FROM fixed_expenses WHERE id = ?', [row.id]);
-        await logAction(req.user, 'CUSTO_EXCLUIDO', `Custo fixo ${row.name} excluído.`);
+        await logAction(req.user, 'CUSTO_EXCLUIDO', `Custo fixo ${row.name} excluído.`, { companyId: row.company_id });
         res.json({ success: true });
     }));
 
@@ -153,7 +155,7 @@ module.exports = function createPricingRouter({ pool, access, upload, logAction 
     router.delete('/payroll/:id', route(async (req, res) => {
         const row = await assertRow(req, 'payroll_expenses', req.params.id);
         await pool.execute('DELETE FROM payroll_expenses WHERE id = ?', [row.id]);
-        await logAction(req.user, 'FOLHA_EXCLUIDA', `${row.employee_name} excluído da folha.`);
+        await logAction(req.user, 'FOLHA_EXCLUIDA', `${row.employee_name} excluído da folha.`, { companyId: row.company_id });
         res.json({ success: true });
     }));
 
@@ -189,7 +191,7 @@ module.exports = function createPricingRouter({ pool, access, upload, logAction 
     router.delete('/prolabore/:id', route(async (req, res) => {
         const row = await assertRow(req, 'prolabore_expenses', req.params.id);
         await pool.execute('DELETE FROM prolabore_expenses WHERE id = ?', [row.id]);
-        await logAction(req.user, 'PROLABORE_EXCLUIDO', `Pró-labore de ${row.partner_name} excluído.`);
+        await logAction(req.user, 'PROLABORE_EXCLUIDO', `Pró-labore de ${row.partner_name} excluído.`, { companyId: row.company_id });
         res.json({ success: true });
     }));
 
@@ -213,7 +215,7 @@ module.exports = function createPricingRouter({ pool, access, upload, logAction 
              VALUES (?, ?, ?${CHANNEL_FIELDS.map(() => ', ?').join('')})`,
             [req.body.company_id, name, next, ...CHANNEL_FIELDS.map((f) => num(req.body[f]))],
         );
-        await logAction(req.user, 'CANAL_CRIADO', `Canal "${name}" criado.`);
+        await logAction(req.user, 'CANAL_CRIADO', `Canal "${name}" criado.`, { companyId: req.body.company_id });
         res.json({ success: true, id: r.insertId });
     }));
 
@@ -235,7 +237,7 @@ module.exports = function createPricingRouter({ pool, access, upload, logAction 
         const row = await assertRow(req, 'sales_channels', req.params.id);
         await pool.execute('DELETE FROM product_channel_settings WHERE channel_id = ?', [row.id]);
         await pool.execute('DELETE FROM sales_channels WHERE id = ?', [row.id]);
-        await logAction(req.user, 'CANAL_EXCLUIDO', `Canal "${row.name}" excluído.`);
+        await logAction(req.user, 'CANAL_EXCLUIDO', `Canal "${row.name}" excluído.`, { companyId: row.company_id });
         res.json({ success: true });
     }));
 
@@ -354,7 +356,7 @@ module.exports = function createPricingRouter({ pool, access, upload, logAction 
         await pool.execute('DELETE FROM product_boms WHERE product_id = ?', [row.id]);
         await pool.execute('DELETE FROM product_channel_settings WHERE product_id = ?', [row.id]);
         await pool.execute('DELETE FROM products WHERE id = ?', [row.id]);
-        await logAction(req.user, 'MODELO_EXCLUIDO', `Modelo ${row.sku || row.name} excluído com a ficha técnica.`);
+        await logAction(req.user, 'MODELO_EXCLUIDO', `Modelo ${row.sku || row.name} excluído com a ficha técnica.`, { companyId: row.company_id });
         res.json({ success: true });
     }));
 
@@ -424,8 +426,29 @@ module.exports = function createPricingRouter({ pool, access, upload, logAction 
     router.put('/pricing/painel', route(async (req, res) => {
         await assertCompany(req, req.body.company_id);
         const painel = await service.savePainel(req.body.company_id, req.body);
-        await logAction(req.user, 'PAINEL_RATEIO', `${describeChange(req.body, painel)} em ${painel.empresa.nome}.`);
+        await logAction(req.user, 'PAINEL_RATEIO', `${describeChange(req.body, painel)} em ${painel.empresa.nome}.`, { companyId: req.body.company_id });
         res.json(painel);
+    }));
+
+    /** O preço de hoje paga as despesas que a DRE mostra? Comparação e a escolha de qual das duas usar. */
+    router.get('/pricing/estrutura', route(async (req, res) => {
+        const company = await assertCompany(req, req.query.companyId);
+        const range = req.query.from && req.query.to ? { from: monthKey(req.query.from), to: monthKey(req.query.to) } : null;
+        res.json(await structure.compare(company, range));
+    }));
+
+    /** Corpo: { companyId, fonte: 'cadastro' | 'dre', from, to, incluir: ['desp_comerciais', 'desp_financeiras'] }. O valor é calculado aqui, nunca vem da tela. */
+    router.put('/pricing/estrutura', route(async (req, res) => {
+        const company = await assertCompany(req, req.body.companyId);
+        if (req.body.fonte === 'cadastro') {
+            await service.saveFromDre(company.id, null);
+            await logAction(req.user, 'PRECO_DESPESAS', `O preço de ${company.name} voltou a usar os custos cadastrados.`, { companyId: company.id });
+        } else if (req.body.fonte === 'dre') {
+            const v = await structure.choose(company, { from: monthKey(req.body.from), to: monthKey(req.body.to) }, req.body.incluir);
+            await service.saveFromDre(company.id, { ...v, quem: text(req.user.full_name, 150) });
+            await logAction(req.user, 'PRECO_DESPESAS', `O preço de ${company.name} passou a usar as despesas da DRE, na média de ${v.meses} ${v.meses === 1 ? 'mês' : 'meses'}.`, { companyId: company.id });
+        } else throw new HttpError(400, 'Escolha de onde vêm as despesas do preço.');
+        res.json(await structure.compare(company));
     }));
 
     /** Markup + tributos gravados de um produto em um canal. */
@@ -464,7 +487,7 @@ module.exports = function createPricingRouter({ pool, access, upload, logAction 
 
         const resumo = await importCadastro(pool, companyId, planilhas.toCadastro(dados), { substituir });
         await logAction(req.user, 'IMPORTACAO_PLANILHAS',
-            `Planilhas de markup carregadas (${substituir ? 'substituindo o cadastro' : 'mesclando com o cadastro'}).`);
+            `Planilhas de markup carregadas (${substituir ? 'substituindo o cadastro' : 'mesclando com o cadastro'}).`, { companyId });
         res.json({ success: true, ignorados: dados.ignorados, resumo });
     }));
 

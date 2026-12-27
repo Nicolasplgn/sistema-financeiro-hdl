@@ -3,7 +3,8 @@ import React, { useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
 import http from '../../services/http';
-import { IconButton, Section, SheetLegend, Toggle } from '../../components/ui';
+import { CanEdit, IconButton, Section, SheetLegend, Toggle } from '../../components/ui';
+import { useReadOnly } from '../../components/ui/readOnly';
 import { useConfirm } from '../../components/ui/useConfirm';
 import { CalcCell, NumberCell, SheetFrame, TextCell } from '../../components/ui/sheet';
 import { cx } from '../../utils/cx';
@@ -67,13 +68,15 @@ const SimpleCosts = ({ ctx, config }) => {
                 <TextCell className="sticky-col" value={row[config.nameField]} required label={config.nameLabel} onCommit={(v) => update(row, { [config.nameField]: v })} />
                 <NumberCell value={Number(row[config.valueField])} label={`Valor de ${row[config.nameField]}`} min={0} onCommit={(v) => update(row, { [config.valueField]: v })} />
                 {canais.map((c) => <CalcCell key={c.id} value={(Number(row[config.valueField]) * Number(c[config.shareField] || 0)) / 100} />)}
-                <td className="cell !px-1 text-center"><IconButton size="sm" variant="danger" icon={Trash2} label={`Remover ${row[config.nameField]}`} onClick={() => remove(row)} /></td>
+                <td className="cell !px-1 text-center"><IconButton edits size="sm" variant="danger" icon={Trash2} label={`Remover ${row[config.nameField]}`} onClick={() => remove(row)} /></td>
               </tr>
             ))}
-            <tr>
-              <TextCell key={`novo-${rows.length}`} className="sticky-col" value="" placeholder={`${config.newLabel}…`} label={config.newLabel} onCommit={(v) => v && create(v)} />
-              <td colSpan={canais.length + 2} className="calc" />
-            </tr>
+            <CanEdit>
+              <tr>
+                <TextCell key={`novo-${rows.length}`} className="sticky-col" value="" placeholder={`${config.newLabel}…`} label={config.newLabel} onCommit={(v) => v && create(v)} />
+                <td colSpan={canais.length + 2} className="calc" />
+              </tr>
+            </CanEdit>
             <tr className="total">
               <td className="cell sticky-col">Total</td>
               <td className="cell text-right num">{money(total)}</td>
@@ -88,6 +91,7 @@ const SimpleCosts = ({ ctx, config }) => {
 };
 
 const Payroll = ({ ctx }) => {
+  const readOnly = useReadOnly();
   const { painel, payroll, run, companyId } = ctx;
   const [confirm, confirmDialog] = useConfirm();
   const [full, setFull] = useState(() => localStorage.getItem('rc_folha_completa') === 'true');
@@ -124,7 +128,7 @@ const Payroll = ({ ctx }) => {
   return (
     <Section
       title="Folha"
-      description={`Digite o salário e os adicionais. O sistema soma assiduidade (${pct(p.attendance_bonus_percent, 0)}), 13º, férias com 1/3, FGTS (${pct(p.fgts_percent, 0)}) e a multa de ${pct(p.fgts_fine_percent, 0)}.`}
+      description={readOnly ? 'O custo de cada pessoa por mês, com encargos e provisões.' : `Digite o salário e os adicionais. O sistema soma assiduidade (${pct(p.attendance_bonus_percent, 0)}), 13º, férias com 1/3, FGTS (${pct(p.fgts_percent, 0)}) e a multa de ${pct(p.fgts_fine_percent, 0)}.`}
       actions={<Toggle checked={full} onChange={(v) => { setFull(v); localStorage.setItem('rc_folha_completa', String(v)); }} label="Todas as colunas" />}
     >
       {confirmDialog}
@@ -150,21 +154,23 @@ const Payroll = ({ ctx }) => {
                 <tr key={emp.id}>
                   <TextCell className="sticky-col" value={emp.employee_name} required label="Nome" onCommit={(v) => update(emp, { employee_name: v })} />
                   {roles && <TextCell value={emp.role || emp.cost_center || ''} label={`Cargo de ${emp.employee_name}`} onCommit={(v) => update(emp, { role: v })} />}
-                  {full && <td className="input"><input type="date" className="sheet-input" aria-label={`Admissão de ${emp.employee_name}`} defaultValue={admission} key={admission} onBlur={(e) => e.target.value !== admission && update(emp, { admission_date: e.target.value || null })} /></td>}
+                  {full && <td className="input"><input type="date" disabled={readOnly} className="sheet-input" aria-label={`Admissão de ${emp.employee_name}`} defaultValue={admission} key={admission} onBlur={(e) => e.target.value !== admission && update(emp, { admission_date: e.target.value || null })} /></td>}
                   {typed.map(([field, label]) => <NumberCell key={field} value={c || field === 'base_salary' ? Number(emp[field] || 0) || (c ? 0 : null) : null} label={`${label} de ${emp.employee_name}`} min={0} onCommit={(v) => update(emp, { [field]: v })} />)}
                   {calc.map(([label, fn]) => <CalcCell key={label} value={c ? fn(c) : null} />)}
                   {c
                     ? <CalcCell value={emp.total_cost} strong />
                     : <NumberCell value={Number(emp.total_cost)} label={`Custo total de ${emp.employee_name}`} min={0} onCommit={(v) => update(emp, { total_cost: v })} />}
                   {full && canais.map((ch) => <CalcCell key={ch.id} value={(emp.total_cost * Number(ch.payroll_share_percent || 0)) / 100} />)}
-                  <td className="cell !px-1 text-center"><IconButton size="sm" variant="danger" icon={Trash2} label={`Remover ${emp.employee_name}`} onClick={() => remove(emp)} /></td>
+                  <td className="cell !px-1 text-center"><IconButton edits size="sm" variant="danger" icon={Trash2} label={`Remover ${emp.employee_name}`} onClick={() => remove(emp)} /></td>
                 </tr>
               );
             })}
-            <tr>
-              <TextCell key={`novo-${payroll.length}`} className="sticky-col" value="" placeholder="Novo funcionário…" label="Novo funcionário" onCommit={(v) => v && create(v)} />
-              <td colSpan={columns - 1} className="calc" />
-            </tr>
+            <CanEdit>
+              <tr>
+                <TextCell key={`novo-${payroll.length}`} className="sticky-col" value="" placeholder="Novo funcionário…" label="Novo funcionário" onCommit={(v) => v && create(v)} />
+                <td colSpan={columns - 1} className="calc" />
+              </tr>
+            </CanEdit>
             <tr className="total">
               <td className="cell sticky-col">Total, {plural(payroll.length, 'pessoa', 'pessoas')}</td>
               {roles && <td className="cell" />}{full && <td className="cell" />}
@@ -176,7 +182,7 @@ const Payroll = ({ ctx }) => {
           </tbody>
         </table>
       </SheetFrame>
-      {payroll.some((e) => !e.calculo) && <p className="mt-3 text-sm text-ink-2">Quem está sem salário usa o custo digitado. Ao preencher o salário, a linha passa a ser calculada.</p>}
+      {!readOnly && payroll.some((e) => !e.calculo) && <p className="mt-3 text-sm text-ink-2">Quem está sem salário usa o custo digitado. Ao preencher o salário, a linha passa a ser calculada.</p>}
     </Section>
   );
 };

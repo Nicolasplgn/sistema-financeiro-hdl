@@ -5,23 +5,33 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import http, { errorMessage } from '../../services/http';
 import { useSession } from '../../app/SessionContext';
-import { Alert, Button, EmptyState, Field, IconButton, Input, Loading, LoadError, Modal, Panel, Section, Select, Textarea } from '../../components/ui';
+import { Alert, Button, EmptyState, Field, IconButton, Input, Loading, LoadError, Modal, Panel, Section, Select, Textarea, Toggle } from '../../components/ui';
 import Menu, { MenuItem } from '../../components/ui/Menu';
 import { useConfirm } from '../../components/ui/useConfirm';
+import { SYSTEM_OPTIONS } from '../../components/import/systems';
+import { useLoad } from '../../hooks/useLoad';
 import { formatDoc, plural, REGIME_LABEL } from '../../utils/format';
 import CnpjField from './CnpjField';
 
-const EMPTY = { name: '', trade_name: '', tax_id: '', tax_regime: 'SIMPLES', group_id: '' };
+const EMPTY = { name: '', trade_name: '', tax_id: '', tax_regime: 'SIMPLES', group_id: '', accounting_system: '', office_id: '', extras: { precos: true, caixa: true } };
 
-const CompanyModal = ({ company, groups, onClose, onSaved }) => {
-  const [form, setForm] = useState({ ...EMPTY, ...company, trade_name: company?.trade_name ?? '', tax_id: formatDoc(company?.tax_id, ''), group_id: company?.group_id ?? '' });
+const EXTRAS = [
+  { id: 'precos', label: 'Preços', about: 'Preço de venda a partir da ficha técnica, das despesas e dos impostos.' },
+  { id: 'caixa', label: 'Caixa', about: 'Contas a pagar e a receber, bancos e previsão.' },
+];
+
+const CompanyModal = ({ company, groups, isAdmin, isStaff, onClose, onSaved }) => {
+  const [form, setForm] = useState({ ...EMPTY, ...company, trade_name: company?.trade_name ?? '', tax_id: formatDoc(company?.tax_id, ''), group_id: company?.group_id ?? '', accounting_system: company?.accounting_system ?? '', office_id: company?.office_id ?? '', extras: company?.extras ?? EMPTY.extras });
+  const { data: offices } = useLoad(isAdmin ? '/admin/offices' : null);
+  // Só quem vende o sistema liga extras de empresa sem escritório; no escritório, a equipe, dentro do plano.
+  const setsExtras = isAdmin || (isStaff && Boolean(company ? company.office_id : true));
   const [busy, setBusy] = useState(false);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const save = async (e) => {
     e.preventDefault();
     setBusy(true);
-    const { name, trade_name, tax_id, tax_regime, group_id } = form;
-    const body = { name, trade_name, tax_id, tax_regime, group_id: group_id || null };
+    const { name, trade_name, tax_id, tax_regime, group_id, accounting_system, office_id, extras } = form;
+    const body = { name, trade_name, tax_id, tax_regime, group_id: group_id || null, accounting_system, ...(setsExtras && { extras }), ...(isAdmin && { office_id: office_id || null }) };
     try {
       const r = company?.id ? await http.put(`/companies/${company.id}`, body) : await http.post('/companies', body);
       onSaved(company?.id ?? r.data.id, trade_name || name, !company?.id);
@@ -37,6 +47,20 @@ const CompanyModal = ({ company, groups, onClose, onSaved }) => {
           <Field label="Regime tributário" hint="A busca não distingue Lucro Real de Presumido: confira."><Select value={form.tax_regime} onChange={(e) => set({ tax_regime: e.target.value })}>{Object.entries(REGIME_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
           <Field label="Grupo"><Select value={form.group_id} onChange={(e) => set({ group_id: e.target.value })}><option value="">Nenhum</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Select></Field>
         </div>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <Field label="Sistema da contabilidade" hint="De onde sai o balancete."><Select value={form.accounting_system} onChange={(e) => set({ accounting_system: e.target.value })}><option value="">Não sei</option>{SYSTEM_OPTIONS.map((s) => <option key={s}>{s}</option>)}</Select></Field>
+          {isAdmin && offices?.length > 0 && <Field label="Escritório de contabilidade" hint={String(form.office_id) !== String(company?.office_id ?? '') ? 'Trocar o escritório muda quem vê e lança esta empresa.' : undefined}><Select value={form.office_id} onChange={(e) => set({ office_id: e.target.value })}><option value="">Nenhum</option>{offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field>}
+        </div>
+        {setsExtras && (
+          <fieldset className="space-y-3">
+            <legend className="font-semibold mb-2">Extras desta empresa</legend>
+            {EXTRAS.map((x) => {
+              const allowed = !company?.office_extras || company.office_extras[x.id];
+              return <Toggle key={x.id} disabled={!allowed} checked={allowed && form.extras[x.id]} onChange={(on) => set({ extras: { ...form.extras, [x.id]: on } })} label={x.label} description={allowed ? x.about : 'Não faz parte do plano do escritório.'} />;
+            })}
+            <p className="text-sm text-ink-2">Desligar esconde a tela. O que já foi cadastrado continua guardado.</p>
+          </fieldset>
+        )}
         {company?.id && form.tax_regime !== company.tax_regime && <Alert tone="warning">Mudar o regime muda o custo de compra das fichas técnicas e, com ele, os preços.</Alert>}
       </form>
     </Modal>
@@ -83,7 +107,7 @@ const GroupModal = ({ onClose, onSaved }) => {
 };
 
 const EmpresasPage = () => {
-  const { user, isAdmin, companies, groups, companyId, loadingScopes, scopesError, reloadScopes, setScope } = useSession();
+  const { user, isAdmin, isStaff, managesTeam, readOnly, companies, groups, companyId, loadingScopes, scopesError, reloadScopes, setScope } = useSession();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [confirm, confirmDialog] = useConfirm();
@@ -98,9 +122,13 @@ const EmpresasPage = () => {
   const groupName = (id) => groups.find((g) => g.id === id)?.name;
   const term = q.trim().toLowerCase();
   const list = companies.filter((c) => !term || [c.name, c.trade_name, c.tax_id, groupName(c.group_id)].some((v) => String(v ?? '').toLowerCase().includes(term)));
-  const creating = params.get('nova') === '1';
-  const closeForm = () => { setEditing(null); if (creating) setParams({}, { replace: true }); };
-  const open = (scope) => { setScope(scope); navigate('/inicio'); };
+  // Quem é cliente de um escritório não cadastra empresa: isso é da contabilidade.
+  const canCreate = !readOnly && (isAdmin || isStaff || !companies.some((c) => c.office_id));
+  const canDelete = (c) => isAdmin || (c.office_id ? managesTeam : String(c.owner_id) === String(user.id));
+  const creating = canCreate && params.get('nova') === '1';
+  const target = editing ?? companies.find((c) => c.can_manage && String(c.id) === params.get('editar')) ?? null;
+  const closeForm = () => { setEditing(null); if (params.has('nova') || params.has('editar')) setParams({}, { replace: true }); };
+  const open = (scope) => { setScope(scope); navigate('/'); };
   const removeGroup = async (g) => {
     if (!await confirm({ title: `Excluir o grupo ${g.name}?`, description: 'As empresas continuam cadastradas, só ficam sem grupo.', confirmLabel: 'Excluir grupo', danger: true })) return;
     try { await http.delete(`/groups/${g.id}`); toast.success('Grupo excluído.'); reloadScopes(); } catch (e) { toast.error(errorMessage(e)); }
@@ -109,24 +137,25 @@ const EmpresasPage = () => {
   return (
     <div className="space-y-10">
       {confirmDialog}
-      <Section title="Empresas" description="Cada uma tem os seus meses, o seu resultado e os seus preços." actions={<Button variant="primary" icon={Plus} onClick={() => setParams({ nova: '1' })}>Nova empresa</Button>}>
+      <Section title="Empresas" description="Cada uma tem os seus meses, o seu resultado e os seus preços." actions={canCreate && <Button variant="primary" icon={Plus} onClick={() => setParams({ nova: '1' })}>Nova empresa</Button>}>
         {companies.length > 8 && <Input type="search" aria-label="Procurar empresa" placeholder="Procurar por nome, CNPJ ou grupo" value={q} onChange={(e) => setQ(e.target.value)} className="!max-w-[380px] mb-3" />}
         {list.length === 0 ? <EmptyState title={companies.length ? 'Nenhuma empresa com esse nome' : 'Nenhuma empresa cadastrada'} description={companies.length ? undefined : 'Com o CNPJ, os dados são preenchidos sozinhos.'} /> : (
           <Panel padded={false} className="overflow-x-auto">
             <table className="list min-w-[720px]">
-              <thead><tr><th>Empresa</th><th>CNPJ</th><th>Regime</th><th>Grupo</th><th aria-label="Ações" /></tr></thead>
+              <thead><tr><th>Empresa</th><th>CNPJ</th><th>Regime</th><th>Sistema</th><th>Grupo</th><th aria-label="Ações" /></tr></thead>
               <tbody>
                 {list.map((c) => (
                   <tr key={c.id}>
                     <td><strong className="font-semibold">{c.trade_name || c.name}</strong>{c.trade_name && c.trade_name !== c.name && <span className="block text-sm text-ink-2">{c.name}</span>}</td>
                     <td className="num whitespace-nowrap">{formatDoc(c.tax_id)}</td>
                     <td className="whitespace-nowrap">{REGIME_LABEL[c.tax_regime] ?? 'Não informado'}</td>
+                    <td>{c.accounting_system ?? '–'}</td>
                     <td>{groupName(c.group_id) ?? '–'}</td>
                     <td>
                       <div className="flex justify-end gap-1.5">
                         <Button size="sm" disabled={c.id === companyId} onClick={() => open({ type: 'company', id: c.id })}>{c.id === companyId ? 'Aberta' : 'Abrir'}</Button>
-                        <IconButton size="sm" icon={Pencil} label={`Editar ${c.trade_name || c.name}`} onClick={() => setEditing(c)} />
-                        {(isAdmin || String(c.owner_id) === String(user.id)) && <IconButton size="sm" icon={Trash2} label={`Excluir ${c.trade_name || c.name}`} onClick={() => setDeleting(c)} />}
+                        {c.can_manage && <IconButton size="sm" icon={Pencil} label={`Editar ${c.trade_name || c.name}`} onClick={() => setEditing(c)} />}
+                        {canDelete(c) && <IconButton size="sm" icon={Trash2} label={`Excluir ${c.trade_name || c.name}`} onClick={() => setDeleting(c)} />}
                       </div>
                     </td>
                   </tr>
@@ -136,7 +165,7 @@ const EmpresasPage = () => {
           </Panel>
         )}
       </Section>
-      <Section title="Grupos" description="Um grupo soma as empresas dele no Início, na Análise e nas Projeções." actions={<Button icon={Plus} onClick={() => setNewGroup(true)}>Novo grupo</Button>}>
+      <Section title="Grupos" description="Um grupo soma as empresas dele na Análise e nas Projeções." actions={canCreate && <Button icon={Plus} onClick={() => setNewGroup(true)}>Novo grupo</Button>}>
         {groups.length === 0 ? <p className="text-ink-2">Nenhum grupo criado.</p> : (
           <Panel padded={false}>
             <ul className="divide-y divide-line">
@@ -154,7 +183,7 @@ const EmpresasPage = () => {
           </Panel>
         )}
       </Section>
-      {(editing || creating) && <CompanyModal company={editing} groups={groups} onClose={closeForm} onSaved={(id, name, isNew) => { closeForm(); reloadScopes(); if (isNew) setScope({ type: 'company', id }); toast.success(isNew ? `${name} cadastrada e aberta.` : `${name} salva.`); }} />}
+      {(target || creating) && <CompanyModal key={target?.id ?? 'nova'} company={target} groups={groups} isAdmin={isAdmin} isStaff={isStaff} onClose={closeForm} onSaved={(id, name, isNew) => { closeForm(); reloadScopes(); if (isNew) setScope({ type: 'company', id }); toast.success(isNew ? `${name} cadastrada e aberta.` : `${name} salva.`); }} />}
       {deleting && <DeleteCompanyModal company={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); reloadScopes(); toast.success('Empresa excluída.'); }} />}
       {newGroup && <GroupModal onClose={() => setNewGroup(false)} onSaved={() => { setNewGroup(false); reloadScopes(); toast.success('Grupo criado.'); }} />}
     </div>

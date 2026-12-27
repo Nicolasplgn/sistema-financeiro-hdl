@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { FileSpreadsheet } from 'lucide-react';
 import { Button, ButtonLink, EmptyState, Field, LoadError, Loading, Segmented, Select } from '../../components/ui';
+import { ReadOnly, useReadOnly } from '../../components/ui/readOnly';
 import { cx } from '../../utils/cx';
 import { brl, channelLabel } from '../../utils/format';
 import { usePriceCalc } from './usePriceCalc';
@@ -25,7 +26,7 @@ const VIEWS = [
 const EMPTY = { channel: {} };
 
 /** Detalhe de um preço. É recriado a cada troca de modelo ou canal, então o teste não vaza de um para outro. */
-const PriceDetail = ({ ctx, product, channel }) => {
+const PriceDetail = ({ ctx, product, channel, canSave }) => {
   const { painel, savePainel } = ctx;
   const [sim, setSim] = useState(EMPTY);
   const [params, setParams] = useSearchParams();
@@ -79,12 +80,13 @@ const PriceDetail = ({ ctx, product, channel }) => {
         {view === 'canais' && <ChannelComparison painel={painel} productId={product.id} selectedId={channel.id} onOpen={(c) => navigate(`/precos/${product.id}/${c}?ver=canais`)} />}
       </div>
 
-      <ChangesBar sim={sim} product={product} channel={channel} products={painel.produtos.length} loss={ok && result.canal.profit_margin_percent < 0} onReset={() => setSim(EMPTY)} onSave={save} />
+      <ChangesBar sim={sim} product={product} channel={channel} products={painel.produtos.length} loss={ok && result.canal.profit_margin_percent < 0} onReset={() => setSim(EMPTY)} onSave={canSave ? save : null} />
     </>
   );
 };
 
 const PrecosPage = () => {
+  const readOnly = useReadOnly();
   const ctx = useOutletContext();
   const { painel, openImport } = ctx;
   const { productId, channelId } = useParams();
@@ -95,12 +97,12 @@ const PrecosPage = () => {
   if (produtos.length === 0 || canais.length === 0) {
     return (
       <EmptyState
-        title="Monte o primeiro preço"
-        description="Um preço precisa de um canal de venda (com meta e impostos) e de um modelo com ficha técnica. Se você já usa as planilhas de markup, carregue todas de uma vez."
+        title={readOnly ? 'Ainda não há preços aqui' : 'Monte o primeiro preço'}
+        description={readOnly ? 'Quando os produtos e os canais de venda forem cadastrados, os preços aparecem nesta tela.' : 'Um preço precisa de um canal de venda (com meta e impostos) e de um modelo com ficha técnica. Se você já usa as planilhas de markup, carregue todas de uma vez.'}
         action={(
           <>
-            <Button variant="primary" icon={FileSpreadsheet} onClick={openImport}>Carregar planilhas</Button>
-            {canais.length === 0 ? <ButtonLink to="/precos/canais">Criar canal de venda</ButtonLink> : <ButtonLink to="/precos/fichas">Criar modelo</ButtonLink>}
+            <Button edits variant="primary" icon={FileSpreadsheet} onClick={openImport}>Carregar planilhas</Button>
+            {canais.length === 0 ? <ButtonLink edits to="/precos/canais">Criar canal de venda</ButtonLink> : <ButtonLink edits to="/precos/fichas">Criar modelo</ButtonLink>}
           </>
         )}
       />
@@ -142,7 +144,8 @@ const PrecosPage = () => {
           })}
         </div>
       </div>
-      <PriceDetail key={`${product.id}:${channel.id}`} ctx={ctx} product={product} channel={channel} />
+      {/* Testar um preço não grava nada: vale também para quem só consulta. */}
+      <ReadOnly.Provider value={false}><PriceDetail key={`${product.id}:${channel.id}`} ctx={ctx} product={product} channel={channel} canSave={!readOnly} /></ReadOnly.Provider>
     </div>
   );
 };

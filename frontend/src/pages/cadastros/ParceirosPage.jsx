@@ -63,7 +63,7 @@ const Partners = () => {
       <div className="flex flex-wrap items-center gap-3">
         <Input type="search" aria-label="Procurar" placeholder="Procurar por nome ou documento" value={q} onChange={(e) => setQ(e.target.value)} className="!w-[300px] max-w-full" />
         <Segmented label="Tipo" value={filter} onChange={setFilter} items={[{ id: 'ALL', label: 'Todos' }, { id: 'CLIENT', label: 'Clientes' }, { id: 'SUPPLIER', label: 'Fornecedores' }]} />
-        <Button variant="primary" icon={Plus} className="sm:ml-auto" onClick={() => setEditing({})}>Novo cadastro</Button>
+        <Button edits variant="primary" icon={Plus} className="sm:ml-auto" onClick={() => setEditing({})}>Novo cadastro</Button>
       </div>
       {list.length === 0 ? <EmptyState title={data.length ? 'Nada encontrado' : `${company.trade_name || company.name} ainda não tem clientes nem fornecedores`} description={data.length ? 'Tente outro nome ou outro filtro.' : 'Escolha um deles em cada linha do detalhamento do mês e a Análise mostra quem mais compra e quem mais recebe.'} /> : (
         <Panel padded={false} className="overflow-x-auto">
@@ -75,7 +75,7 @@ const Partners = () => {
                   <td className="font-semibold">{p.name}</td><td className="whitespace-nowrap">{TYPE_LABEL[p.type] ?? p.type}</td><td className="num whitespace-nowrap">{formatDoc(p.tax_id)}</td>
                   <td>{p.email || p.phone ? <>{p.email && <span className="block">{p.email}</span>}{p.phone && <span className="block num">{p.phone}</span>}</> : '–'}</td>
                   <td className="r num">{p.used_in}</td>
-                  <td><div className="flex justify-end gap-1"><IconButton size="sm" icon={Pencil} label={`Editar ${p.name}`} onClick={() => setEditing(p)} /><IconButton size="sm" icon={Trash2} disabled={Number(p.used_in) > 0} label={Number(p.used_in) > 0 ? `${p.name} está em lançamentos e não pode ser excluído` : `Excluir ${p.name}`} onClick={() => remove(p)} /></div></td>
+                  <td><div className="flex justify-end gap-1"><IconButton edits size="sm" icon={Pencil} label={`Editar ${p.name}`} onClick={() => setEditing(p)} /><IconButton edits size="sm" icon={Trash2} disabled={Number(p.used_in) > 0} label={Number(p.used_in) > 0 ? `${p.name} está em lançamentos e não pode ser excluído` : `Excluir ${p.name}`} onClick={() => remove(p)} /></div></td>
                 </tr>
               ))}
             </tbody>

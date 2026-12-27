@@ -289,7 +289,8 @@ const report = ({ steps = true, shift = 0, text = true, bookType = 'biff8', clos
         const result = /^[34]/.test(code);
         const [d, c] = close && result ? [Math.max(debit, credit), Math.max(debit, credit)] : [debit, credit];
         const value = (v) => (text ? br(v) : v);
-        put({ B: id, E: code, [col('I', steps ? level : 0)]: name, [col('W', shift)]: result ? '0,00' : `${br(1000)}d`, [col('AB', shift)]: value(d), [col('AE', shift)]: value(c), [col('AK', shift)]: close && result ? '0,00' : `${br(Math.abs(d - c))}${d > c ? 'd' : 'c'}` });
+        const saldo = (v) => `${br(Math.abs(v))}${v >= 0 ? 'd' : 'c'}`;
+        put({ B: id, E: code, [col('I', steps ? level : 0)]: name, [col('W', shift)]: result ? '0,00' : `${br(1000)}d`, [col('AB', shift)]: value(d), [col('AE', shift)]: value(c), [col('AK', shift)]: close && result ? '0,00' : saldo((result ? 0 : 1000) + d - c) });
     });
     put({ A: 'RESUMO DO BALANCETE' }); put({ I: 'RECEITAS', AB: br(14000), AE: br(73000) });
     const book = XLSX.utils.book_new();

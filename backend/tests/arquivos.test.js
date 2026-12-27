@@ -66,12 +66,13 @@ test('planilha: compactada que vira gigabytes é recusada, mesmo mentindo o tama
 
 test('leitura separada: mesmo resultado, erro com a mesma mensagem e limite de tempo', async () => {
     const file = excel(small());
-    assert.deepEqual(await readFile('balancete', file, 'b.xlsx'), balancete.read(file, 'b.xlsx'));
-    await assert.rejects(readFile('balancete', Buffer.from('nada aqui'), 'b.csv'), (e) => e.status === 400 && /débito e crédito/.test(e.message));
-    await assert.rejects(readFile('balancete', file, 'b.xlsx', { timeoutMs: 1 }), (e) => e.status === 400 && /pesado demais/.test(e.message));
+    assert.deepEqual(await readFile('contabil', file, 'b.xlsx'), [{ tipo: 'balancete', lucro_arquivo: null, ...balancete.read(file, 'b.xlsx') }]);
+    await assert.rejects(readFile('contabil', Buffer.from('nada aqui'), 'b.csv'), (e) => e.status === 400 && /débito e crédito/.test(e.message));
+    await assert.rejects(readFile('contabil', file, 'b.xlsx', { timeoutMs: 1 }), (e) => e.status === 400 && /pesado demais/.test(e.message));
     const csv = Buffer.from(';;;Conta;31/12/2025\nA;;;Receita de vendas;5.000,00\nA;;;Despesas gerais;(1.000,00)');
-    const dre = await readFile('dre', csv, 'x.csv');
-    assert.deepEqual([dre.annual, dre.months.length], [true, 1]);
+    const dre = await readFile('contabil', csv, 'x.csv');
+    assert.deepEqual([dre[0].tipo, dre.length], ['dre', 1]);
+    assert.deepEqual((await readFile('tabela', file, 'b.xlsx')).map((s) => s.linhas.length), [TABLE.length]);
     // Depois de uma leitura que falhou, a fila continua andando.
-    assert.equal((await readFile('balancete', file, 'b.xlsx')).mes, '2026-03');
+    assert.equal((await readFile('contabil', file, 'b.xlsx'))[0].mes, '2026-03');
 });

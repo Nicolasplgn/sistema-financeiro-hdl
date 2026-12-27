@@ -75,4 +75,19 @@ function sheetRows(input, { read = {}, rows = {} } = {}) {
     return rowsOfSheet(book.Sheets[book.SheetNames[0]], rows);
 }
 
-module.exports = { sheetRows, isExcel, assertZipSize, LIMITS };
+/** Todas as abas de uma planilha preenchida: [{ nome, linhas }]. Data vira "AAAA-MM-DD". */
+function sheets(buffer) {
+    if (!isExcel(buffer)) notExcel();
+    if (isZip(buffer)) assertZipSize(buffer);
+    const book = XLSX.read(buffer, { type: 'buffer', cellDates: false });
+    if (book.SheetNames.length > 20) tooBig();
+    let cells = 0;
+    return book.SheetNames.map((nome) => {
+        const linhas = book.Sheets[nome]?.['!ref'] ? rowsOfSheet(book.Sheets[nome], { raw: true, defval: '' }) : [];
+        cells += linhas.length * (linhas[0]?.length ?? 0);
+        if (cells > LIMITS.cells) tooBig();
+        return { nome, linhas };
+    });
+}
+
+module.exports = { sheets, sheetRows, isExcel, assertZipSize, LIMITS };

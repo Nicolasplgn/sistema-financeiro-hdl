@@ -152,6 +152,8 @@
   @page { size: A4 landscape; margin: 9mm; }
   html { font-size: 11px; }
   body { background: #fff; font-size: 11px; }
+  /* Altura mínima da tela na impressão vira uma folha em branco no fim. */
+  body, #root { min-height: 0 !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   h2, h3 { break-after: avoid; }
   .text-sm, .text-xs { font-size: 10px; line-height: 1.4; }
@@ -186,10 +188,21 @@
   .list td { padding: 9px 12px; vertical-align: middle; }
   .list tbody tr:nth-child(odd) { background: var(--surface-3); }
   .list .r { text-align: right; }
+  /* A última coluna fica à vista quando a tabela é mais larga que a tela. */
+  .list.pinned tr { background: var(--surface); }
+  .list.pinned tbody tr:nth-child(odd) { background: var(--surface-3); }
+  .list.pinned tr > :last-child { position: sticky; right: 0; background: inherit; }
   .list tfoot td { border-top: 1px solid var(--line-strong); font-weight: 600; }
   @media (max-width: 639px) { .list th, .list td { padding-left: 7px; padding-right: 7px; } }
   .list tr.link { cursor: pointer; }
   .list tr.link:hover { background: var(--brand-soft); }
+
+  /* ---- Cascata da DRE: subtotais em destaque, partes recuadas, sem zebra */
+  .cascade tbody tr:nth-child(odd) { background: transparent; }
+  .cascade tbody tr + tr td { border-top: 1px solid var(--line); }
+  .cascade tbody tr.total { background: var(--surface-3); font-weight: 600; }
+  .cascade tbody tr.result { background: var(--done); color: var(--done-ink); font-weight: 650; }
+  .cascade tbody tr.part td { padding-block: 6px; border-top-color: transparent; color: var(--ink-2); font-size: 13px; }
 
   /* ---- Planilha: grade com células de digitar e células calculadas */
   .sheet { border-collapse: separate; border-spacing: 0; width: 100%; font-stretch: 92%; }

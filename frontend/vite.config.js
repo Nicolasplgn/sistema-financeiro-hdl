@@ -1,18 +1,16 @@
+import process from 'node:process';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+
+const port = Number(process.env.PORT) || 3000;
 
 export default defineConfig({
   plugins: [react()],
   server: {
-    host: true, // Isso libera o acesso via IP de rede (ex: 10.50.5.103)
-    port: 3000, // Força a porta 3000 (já que seu log mostrava essa porta)
+    host: true, // abre também pelo endereço de rede da máquina
+    port,
     strictPort: true,
-    watch: {
-      usePolling: true, // Ajuda em alguns ambientes Windows/Docker
-    },
-    hmr: {
-      // Garante que o Hot Module Replacement funcione via IP
-      clientPort: 3000 
-    }
-  }
+    watch: { usePolling: true }, // necessário em algumas instalações do Windows
+    hmr: { clientPort: port },
+  },
 });

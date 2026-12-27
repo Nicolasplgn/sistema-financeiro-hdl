@@ -4,11 +4,11 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-
 import { FileUp } from 'lucide-react';
 import { useSession } from '../../app/SessionContext';
 import { useLoad } from '../../hooks/useLoad';
-import { Button, Loading, LoadError } from '../../components/ui';
+import { ButtonLink, Loading, LoadError } from '../../components/ui';
 import YearPicker from '../../components/YearPicker';
-import MonthStrip from '../inicio/MonthStrip';
+import MonthStrip from '../../components/MonthStrip';
 import MonthEditor from './MonthEditor';
-import ImportModal from './ImportModal';
+import MonthReadOnly from './MonthReadOnly';
 import { currentMonth } from '../../utils/format';
 
 const VALID = /^20\d{2}-(0[1-9]|1[0-2])$/;
@@ -19,32 +19,31 @@ const pickMonth = (meses) => (
 ).mes;
 
 const MesesPage = () => {
-  const { companyId } = useSession();
+  const { companyId, company } = useSession();
   const { mes } = useParams();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const [version, setVersion] = useState(0);
   const valid = VALID.test(mes ?? '');
   const year = valid ? Number(mes.slice(0, 4)) : Number(params.get('ano')) || Number(currentMonth().slice(0, 4));
   const { data, error, reload } = useLoad('/months', { companyId, year });
-  const importing = params.get('importar');
-  const search = params.toString() ? `?${params}` : '';
 
+  // Endereço antigo da importação, que agora fica em Planilhas.
+  if (params.has('importar')) return <Navigate to="/planilhas" replace />;
   if (error && !data) return <LoadError onRetry={reload}>{error}</LoadError>;
-  if (!valid) return data ? <Navigate to={`/resultado/meses/${pickMonth(data.meses)}${search}`} replace /> : <Loading label="Abrindo os meses…" />;
+  if (!valid) return data ? <Navigate to={`/dre/meses/${pickMonth(data.meses)}`} replace /> : <Loading label="Abrindo os meses…" />;
 
-  const go = (m) => navigate(`/resultado/meses/${m}`);
+  const go = (m) => navigate(`/dre/meses/${m}`);
   const saved = () => { reload(); setVersion((v) => v + 1); };
 
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-ink-2">Cada mês vem das contas do Caixa ou dos totais digitados, nunca dos dois.</p>
-        <div className="flex flex-wrap items-center gap-2"><YearPicker year={year} years={data?.anos} onChange={(y) => go(`${y}-${mes.slice(5)}`)} /><Button icon={FileUp} onClick={() => setParams({ importar: 'balancete' }, { replace: true })}>Importar arquivo</Button></div>
+        <p className="text-ink-2">{company.can_write ? 'Cada mês vem do arquivo da contabilidade, dos totais digitados ou das contas do Caixa, sempre de um só.' : 'Os valores que formam a DRE de cada mês.'}</p>
+        <div className="flex flex-wrap items-center gap-2"><YearPicker year={year} years={data?.anos} onChange={(y) => go(`${y}-${mes.slice(5)}`)} />{company.can_write && <ButtonLink to="/planilhas" icon={FileUp}>Enviar arquivo</ButtonLink>}</div>
       </div>
       {data ? <MonthStrip meses={data.meses} current={mes} /> : <div className="h-[66px]" />}
-      <MonthEditor month={mes} situacao={data?.meses.find((m) => m.mes === mes)?.situacao} version={version} onSaved={saved} onGo={go} />
-      <ImportModal key={importing ?? 'fechado'} open={Boolean(importing)} initialKind={importing ?? undefined} companyId={companyId} onClose={() => setParams({}, { replace: true })} onDone={saved} onFinish={(m) => (m ? go(m) : setParams({}, { replace: true }))} />
+      {!company.can_write ? <MonthReadOnly month={mes} situacao={data?.meses.find((m) => m.mes === mes)?.situacao} company={company} onGo={go} /> : <MonthEditor month={mes} situacao={data?.meses.find((m) => m.mes === mes)?.situacao} version={version} onSaved={saved} onGo={go} />}
     </div>
   );
 };

@@ -1,34 +1,40 @@
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 const asNumber = (v) => (isNumber(v) ? v : Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
 
+/** Número em português. O que arredonda para zero perde o sinal: nada de "-0,00". */
+const br = (n, options) => {
+  const text = n.toLocaleString('pt-BR', options);
+  return n > 0 || /[1-9]/.test(text) ? text : (0).toLocaleString('pt-BR', options);
+};
+
 /** R$ 1.234,56 — "—" quando não há valor (o #DIV/0! das planilhas). */
 export const brl = (value, digits = 2) => {
   const n = asNumber(value);
-  return n === null ? '—' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return n === null ? '—' : br(n, { style: 'currency', currency: 'BRL', minimumFractionDigits: digits, maximumFractionDigits: digits });
 };
 
 /** 1.234,56 (sem "R$"), para colunas de planilha. */
 export const money = (value, digits = 2) => {
   const n = asNumber(value);
-  return n === null ? '—' : n.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return n === null ? '—' : br(n, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 };
 
 /** 12,34% */
 export const pct = (value, digits = 2) => {
   const n = asNumber(value);
-  return n === null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+  return n === null ? '—' : `${br(n, { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 };
 
 /** 12% ou 1,65% (sem zeros sobrando), para textos corridos. */
 export const pctShort = (value, max = 2) => {
   const n = asNumber(value);
-  return n === null ? '—' : `${n.toLocaleString('pt-BR', { maximumFractionDigits: max })}%`;
+  return n === null ? '—' : `${br(n, { maximumFractionDigits: max })}%`;
 };
 
 /** 1.234,5 */
 export const qty = (value, digits = 1) => {
   const n = asNumber(value);
-  return n === null ? '—' : n.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return n === null ? '—' : br(n, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 };
 
 /** R$ 12,3 mil / R$ 1,2 mi — para eixos e cartões. */
@@ -36,8 +42,8 @@ export const brlShort = (value) => {
   const n = asNumber(value);
   if (n === null) return '—';
   const abs = Math.abs(n);
-  if (abs >= 1e6) return `R$ ${(n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi`;
-  if (abs >= 1e3) return `R$ ${(n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`;
+  if (abs >= 1e6) return `R$ ${br(n / 1e6, { maximumFractionDigits: 1 })} mi`;
+  if (abs >= 1e3) return `R$ ${br(n / 1e3, { maximumFractionDigits: 1 })} mil`;
   return brl(n);
 };
 
@@ -107,7 +113,7 @@ export const currentMonth = () => {
 /** R$ sem centavos, para títulos e resumos. */
 export const brl0 = (value) => brl(value, 0);
 
-const SIGLAS = new Set(['B2B', 'B2C', 'PF', 'PJ', 'PR', 'SC', 'SP', 'RS', 'RJ', 'MG', 'MT', 'MS', 'GO', 'DF', 'BA', 'CE', 'PE', 'CIF', 'FOB', 'NF']);
+const SIGLAS = new Set(['B2B', 'B2C', 'PF', 'PJ', 'PR', 'SC', 'SP', 'RS', 'RJ', 'MG', 'MT', 'MS', 'GO', 'DF', 'BA', 'CE', 'PE', 'CIF', 'FOB', 'NF', 'CMV', 'CPV', 'CSP', 'ICMS', 'IPI', 'ISS', 'PIS', 'COFINS', 'IRPJ', 'CSLL', 'IRRF', 'INSS', 'FGTS', 'DIFAL', 'IPTU', 'IPVA', 'IOF', 'RH', 'TI', 'EPI', 'CLT']);
 
 /** "VENDAS B2B DENTRO DO PR" → "Vendas B2B dentro do PR". Só mexe em textos todos em maiúsculas. */
 export const calmCase = (text) => {

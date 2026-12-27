@@ -5,8 +5,8 @@
 const { parentPort, workerData } = require('worker_threads');
 
 const JOBS = {
-    balancete: () => require('./balancete').read,
-    dre: () => require('./dreSpreadsheet').parse,
+    contabil: () => require('./file').read,
+    tabela: () => require('./sheet').sheets,
 };
 
 try {

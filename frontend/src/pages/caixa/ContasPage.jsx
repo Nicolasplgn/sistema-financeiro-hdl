@@ -5,12 +5,14 @@ import { CalendarCheck, Plus, Repeat, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import http, { errorMessage } from '../../services/http';
 import { useLoad } from '../../hooks/useLoad';
-import { Alert, Button, ButtonLink, IconButton, Input, Loading, LoadError, Segmented, SheetLegend } from '../../components/ui';
+import { Alert, Button, ButtonLink, CanEdit, IconButton, Input, LoadError, Loading, Segmented, SheetLegend } from '../../components/ui';
+import { useReadOnly } from '../../components/ui/readOnly';
 import { SheetFrame } from '../../components/ui/sheet';
 import { CashAlert, CashFigures } from '../../components/cash/CashFigures';
 import { cx } from '../../utils/cx';
 import { brl, money, monthLabel, plural } from '../../utils/format';
 import { addDays, daysBetween, dayNear, dayText } from '../../utils/dates';
+import { useSession } from '../../app/SessionContext';
 import { useCaixa } from './useCaixa';
 import { NewBillModal, NewBillRow } from './NewBill';
 import BillDrawer from './BillDrawer';
@@ -36,20 +38,21 @@ const under = (bill) => [
 ].filter(Boolean).join(', ');
 
 const BillRow = ({ bill, now, busy, onPay, onUnpay, onEdit, onPayOther }) => {
+  const readOnly = useReadOnly();
   const s = situation(bill, now);
   const income = bill.type === 'REVENUE';
   const paid = Boolean(bill.paid_date);
   const detail = under(bill);
   const value = paid ? bill.paid_amount : bill.amount;
   const mainAction = paid
-    ? <Button size="sm" variant="ghost" disabled={busy} aria-label={`Desfazer: ${bill.description}`} onClick={() => onUnpay(bill)}>Desfazer</Button>
-    : <Button size="sm" disabled={busy} aria-label={`${income ? 'Recebi' : 'Paguei'}: ${bill.description}`} onClick={() => onPay(bill)}>{income ? 'Recebi' : 'Paguei'}</Button>;
+    ? <Button edits size="sm" variant="ghost" disabled={busy} aria-label={`Desfazer: ${bill.description}`} onClick={() => onUnpay(bill)}>Desfazer</Button>
+    : <Button edits size="sm" disabled={busy} aria-label={`${income ? 'Recebi' : 'Paguei'}: ${bill.description}`} onClick={() => onPay(bill)}>{income ? 'Recebi' : 'Paguei'}</Button>;
   return (
     <tr>
       <td className="cell whitespace-nowrap"><span className="block py-1.5 num">{dayNear(bill.due_date, now)}<span className={cx('block text-xs', s.tone)}>{s.text}</span></span></td>
       <td className="cell">
-        <button type="button" className="block w-full py-1.5 text-left group" onClick={() => onEdit(bill)} title="Abrir a conta">
-          <span className="group-hover:underline underline-offset-4">{bill.description}</span>
+        <button type="button" disabled={readOnly} className="block w-full py-1.5 text-left group" onClick={() => onEdit(bill)} title="Abrir a conta">
+          <span className="group-enabled:group-hover:underline underline-offset-4">{bill.description}</span>
           {detail && <span className="block text-xs text-ink-2">{detail.charAt(0).toUpperCase() + detail.slice(1)}</span>}
           {bill.bank && <span className="block xl:hidden text-xs text-ink-2">{bill.bank}</span>}
         </button>
@@ -63,7 +66,7 @@ const BillRow = ({ bill, now, busy, onPay, onUnpay, onEdit, onPayOther }) => {
       <td className="cell !px-2 hidden sm:table-cell">
         <span className="flex items-center justify-end gap-1">
           {mainAction}
-          {!paid && <IconButton size="sm" icon={CalendarCheck} label={`${income ? 'Recebi' : 'Paguei'} outro valor ou em outro dia: ${bill.description}`} onClick={() => onPayOther(bill)} />}
+          {!paid && <IconButton edits size="sm" icon={CalendarCheck} label={`${income ? 'Recebi' : 'Paguei'} outro valor ou em outro dia: ${bill.description}`} onClick={() => onPayOther(bill)} />}
         </span>
       </td>
     </tr>
@@ -71,7 +74,9 @@ const BillRow = ({ bill, now, busy, onPay, onUnpay, onEdit, onPayOther }) => {
 };
 
 const ContasPage = () => {
+  const readOnly = useReadOnly();
   const { companyId, cash, banks, refresh } = useCaixa();
+  const { company } = useSession();
   const [params, setParams] = useSearchParams();
   const [until, setUntil] = useState(() => addDays(cash.hoje, WINDOW));
   const { data, error, reload } = useLoad('/bills', { companyId, ...(until ? { until } : {}) });
@@ -79,6 +84,9 @@ const ContasPage = () => {
   if (data && data !== kept) setKept(data);
   const [filter, setFilter] = useState('ALL');
   const [query, setQuery] = useState('');
+  // Só oferece trazer os custos de Preços quando há algum lá para trazer.
+  const hasPricing = company.extras.precos;
+  const { data: costs } = useLoad(!cash.tem_contas && hasPricing && !readOnly ? '/bills/from-costs' : null, { companyId });
   const [open, setOpen] = useState(null); // { kind: 'editar' | 'pagar', bill } ou { kind: 'nova' | 'custos' }
   const [busyId, setBusyId] = useState(null);
   const asked = params.get('nova');
@@ -118,11 +126,11 @@ const ContasPage = () => {
 
   return (
     <div className="space-y-5">
-      {banks.length === 0 && (
-        <Alert title="Comece pelo saldo dos bancos" action={<ButtonLink to="/caixa/bancos" size="sm" variant="primary">Cadastrar banco</ButtonLink>}>{empty ? 'Informe quanto há em cada banco hoje. Daí em diante, cada conta paga ou recebida atualiza o caixa.' : 'Sem ele não dá para dizer se o dinheiro vai dar para estas contas.'}</Alert>
+      {banks.length === 0 && !readOnly && (
+        <Alert title="Comece pelo saldo dos bancos" action={<ButtonLink edits to="/caixa/bancos" size="sm" variant="primary">Cadastrar banco</ButtonLink>}>{empty ? 'Informe quanto há em cada banco hoje. Daí em diante, cada conta paga ou recebida atualiza o caixa.' : 'Sem ele não dá para dizer se o dinheiro vai dar para estas contas.'}</Alert>
       )}
       {banks.length > 0 && <div className="space-y-3"><CashFigures cash={cash} />{!empty && <CashAlert cash={cash} />}</div>}
-      {empty && (
+      {empty && costs?.some((c) => !c.ja_tem) && (
         <Alert title="Seus custos de Preços podem virar contas mensais" action={<Button size="sm" icon={Repeat} onClick={() => setOpen({ kind: 'custos' })}>Conferir e trazer</Button>}>Aluguel, energia, folha e o que mais você já cadastrou lá. Você confere cada um antes.</Alert>
       )}
 
@@ -133,8 +141,8 @@ const ContasPage = () => {
             <Input type="search" aria-label="Procurar conta" placeholder="Procurar conta" value={query} onChange={(e) => setQuery(e.target.value)} className="!h-10 sm:!w-[220px] !pl-9" /></span>
         )}
         <div className="ml-auto flex flex-wrap gap-2">
-          {!empty && <Button icon={Repeat} className="hidden sm:inline-flex" onClick={() => setOpen({ kind: 'custos' })}>Trazer custos de Preços</Button>}
-          <Button variant="primary" icon={Plus} onClick={newBill}>Conta nova</Button>
+          {!empty && hasPricing && <Button edits icon={Repeat} className="hidden sm:inline-flex" onClick={() => setOpen({ kind: 'custos' })}>Trazer custos de Preços</Button>}
+          <Button edits variant="primary" icon={Plus} onClick={newBill}>Conta nova</Button>
         </div>
       </div>
 
@@ -146,7 +154,7 @@ const ContasPage = () => {
               {shown.map((b) => <BillRow key={b.id} bill={b} now={view.hoje} busy={busyId === b.id} onPay={pay} onUnpay={undo} onEdit={(bill) => setOpen({ kind: 'editar', bill })} onPayOther={(bill) => setOpen({ kind: 'pagar', bill })} />)}
               {shown.length === 0 && <tr><td colSpan={6} className="cell text-ink-2"><span className="block py-3">{query || filter !== 'ALL' ? 'Nenhuma conta com esse filtro.' : until ? `Nada para pagar ou receber até ${dayText(until)}.` : 'Nenhuma conta em aberto.'}</span></td></tr>}
             </tbody>
-            <NewBillRow type={type} focusKey={focusKey} onCreated={(due) => { if (asked) setParams({}, { replace: true }); setFilter('ALL'); setQuery(''); created(due); }} />
+            <CanEdit><NewBillRow type={type} focusKey={focusKey} onCreated={(due) => { if (asked) setParams({}, { replace: true }); setFilter('ALL'); setQuery(''); created(due); }} /></CanEdit>
           </table>
         </SheetFrame>
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm text-ink-2">

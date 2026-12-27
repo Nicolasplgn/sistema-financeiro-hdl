@@ -1,25 +1,37 @@
-// Moldura do sistema: menu com 5 itens, empresa em uso e conta da pessoa.
+// Moldura do sistema: o menu de cada tipo de acesso, a empresa em uso e a conta da pessoa.
 import React, { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Building2, Check, ChevronsLeft, ChevronsRight, ChevronsUpDown, FileText, FolderCog, House, KeyRound, Layers, LogOut, Moon, Sun, Tag, Wallet,
+  Building2, ChartColumn, Check, ChevronsLeft, ChevronsRight, ChevronsUpDown, Ellipsis, FileSpreadsheet, FileText, FolderCog, KeyRound, Landmark, Layers, LogOut, Moon, Sun, Tag, UsersRound, Wallet,
 } from 'lucide-react';
 import { useSession } from './SessionContext';
 import ChangePassword from './ChangePassword';
 import Menu, { MenuItem } from '../components/ui/Menu';
 import { Button } from '../components/ui';
+import { ReadOnly } from '../components/ui/readOnly';
 import { useTheme } from '../hooks/useTheme';
 import Brand from '../components/Brand';
 import { cx } from '../utils/cx';
 import { REGIME_LABEL } from '../utils/format';
 
-const NAV = [
-  { to: '/inicio', label: 'Início', icon: House },
-  { to: '/caixa', label: 'Caixa', icon: Wallet },
-  { to: '/resultado', label: 'Resultado', icon: FileText },
-  { to: '/precos', label: 'Preços', icon: Tag },
-  { to: '/cadastros', label: 'Cadastros', icon: FolderCog },
-];
+/**
+ * Quem vê o quê. O escritório começa pelos clientes; a empresa, pela DRE. Preços e
+ * Caixa são extras: só aparecem onde estão ligados. Cadastros fica à parte, embaixo.
+ */
+const navFor = ({ isAdmin, seesClients, managesTeam, readOnly, company, companies }) => {
+  const extra = (id) => (company ? company.extras[id] : companies.some((c) => c.extras[id]));
+  return [
+    seesClients && { to: '/clientes', label: 'Clientes', icon: Building2 },
+    { to: '/dre', label: 'DRE', icon: FileText },
+    { to: '/analise', label: 'Análise', icon: ChartColumn },
+    !readOnly && { to: '/planilhas', label: 'Planilhas', icon: FileSpreadsheet },
+    extra('precos') && { to: '/precos', label: 'Preços', icon: Tag },
+    extra('caixa') && { to: '/caixa', label: 'Caixa', icon: Wallet },
+    managesTeam && { to: '/equipe', label: 'Equipe', icon: UsersRound },
+    isAdmin && { to: '/escritorios', label: 'Escritórios', icon: Landmark },
+  ].filter(Boolean);
+};
+const RECORDS = { to: '/cadastros', label: 'Cadastros', icon: FolderCog };
 
 const scopeName = ({ scope, company, groups }) => {
   if (company) return company.trade_name || company.name;
@@ -27,10 +39,14 @@ const scopeName = ({ scope, company, groups }) => {
   return 'Escolher empresa';
 };
 
+const LINK = 'flex items-center gap-2.5 min-h-10 px-3 rounded-[6px] text-sm hover:bg-surface-3';
+
 /** Empresa ou grupo em uso: vale para todas as telas. */
 const ScopePicker = ({ collapsed = false, light = false }) => {
   const session = useSession();
-  const { companies, groups, scope, company, setScope } = session;
+  const { companies, groups, scope, company, setScope, readOnly, seesClients } = session;
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [query, setQuery] = useState('');
   const name = scopeName(session);
   const match = (c) => `${c.trade_name || ''} ${c.name} ${c.tax_id || ''}`.toLowerCase().includes(query.trim().toLowerCase());
@@ -64,7 +80,13 @@ const ScopePicker = ({ collapsed = false, light = false }) => {
       )}
     >
       {(close) => {
-        const choose = (next) => { setScope(next); setQuery(''); close(); };
+        const choose = (next) => {
+          setScope(next);
+          setQuery('');
+          close();
+          // Nas telas do escritório a empresa em uso não muda nada: escolher uma é querer abrir ela.
+          if (/^\/(clientes|equipe|escritorios)/.test(pathname)) navigate(next.type === 'group' ? '/analise' : '/dre');
+        };
         return (
           <div className="max-h-[60vh] overflow-y-auto scroll-thin">
             {companies.length > 7 && (
@@ -87,9 +109,12 @@ const ScopePicker = ({ collapsed = false, light = false }) => {
                 ))}
               </div>
             )}
-            <div className="mt-1 pt-1 border-t border-line">
-              <NavLink to="/cadastros/empresas" onClick={close} className="flex items-center gap-2.5 min-h-10 px-3 rounded-[6px] text-sm hover:bg-surface-3"><Building2 size={16} className="text-ink-2" /> Cadastrar ou editar empresas</NavLink>
-            </div>
+            {!readOnly && (
+              <div className="mt-1 pt-1 border-t border-line">
+                {seesClients && <NavLink to="/clientes" onClick={close} className={LINK}><UsersRound size={16} className="text-ink-2" /> Ver todos os clientes</NavLink>}
+                <NavLink to="/cadastros/empresas" onClick={close} className={LINK}><Building2 size={16} className="text-ink-2" /> Cadastrar ou editar empresas</NavLink>
+              </div>
+            )}
           </div>
         );
       }}
@@ -130,8 +155,45 @@ const AccountMenu = ({ collapsed = false, compact = false }) => {
   );
 };
 
+const NavItem = ({ item, collapsed }) => (
+  <li>
+    <NavLink
+      to={item.to}
+      title={collapsed ? item.label : undefined}
+      className={({ isActive }) => cx(
+        'flex items-center gap-3 h-11 px-3 rounded-[6px] transition-colors',
+        collapsed && 'justify-center !px-0',
+        isActive ? 'bg-sidebar-active text-white font-semibold' : 'hover:bg-sidebar-active hover:text-white',
+      )}
+    >
+      <item.icon size={19} className="shrink-0" strokeWidth={1.8} />
+      {!collapsed && item.label}
+    </NavLink>
+  </li>
+);
+
+/** Menu do celular: cabem quatro; o resto fica em "Mais". */
+const MobileNav = ({ items }) => {
+  const { pathname } = useLocation();
+  const [main, rest] = [items.slice(0, 4), items.slice(4)];
+  const inRest = rest.some((i) => pathname.startsWith(i.to));
+  const tab = (active) => cx('w-full flex flex-col items-center justify-center gap-0.5 h-[58px] text-xs', active ? 'bg-sidebar-active text-white font-semibold' : '');
+  return (
+    <nav aria-label="Menu principal" className="print:hidden lg:hidden shrink-0 grid bg-sidebar text-sidebar-ink pb-[env(safe-area-inset-bottom)]" style={{ gridTemplateColumns: `repeat(${main.length + (rest.length > 0 ? 1 : 0)}, minmax(0, 1fr))` }}>
+      {main.map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => tab(isActive)}><item.icon size={20} strokeWidth={1.8} /> {item.label}</NavLink>)}
+      {rest.length > 0 && (
+        <Menu side="top" align="right" className="text-ink" trigger={({ toggle, props }) => <button type="button" onClick={toggle} className={tab(inRest)} {...props}><Ellipsis size={20} strokeWidth={1.8} /> Mais</button>}>
+          {(close) => rest.map((item) => <NavLink key={item.to} to={item.to} onClick={close} className={({ isActive }) => cx(LINK, isActive && 'font-semibold bg-surface-3')}><item.icon size={16} className="text-ink-2" /> {item.label}</NavLink>)}
+        </Menu>
+      )}
+    </nav>
+  );
+};
+
 const Shell = () => {
-  const { user, admin, leaveAs } = useSession();
+  const session = useSession();
+  const { user, admin, leaveAs } = session;
+  const nav = navFor(session);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('rc_sidebar_collapsed') === 'true');
   const { pathname } = useLocation();
   const main = useRef(null);
@@ -148,25 +210,9 @@ const Shell = () => {
           <Brand compact={collapsed} />
         </div>
         <div className="px-3 pb-4"><ScopePicker collapsed={collapsed} /></div>
-        <nav aria-label="Menu principal" className="flex-1 px-3">
-          <ul className="space-y-1">
-            {NAV.map((item) => (
-              <li key={item.to}>
-                <NavLink
-                  to={item.to}
-                  title={collapsed ? item.label : undefined}
-                  className={({ isActive }) => cx(
-                    'flex items-center gap-3 h-11 px-3 rounded-[6px] transition-colors',
-                    collapsed && 'justify-center !px-0',
-                    isActive ? 'bg-sidebar-active text-white font-semibold' : 'hover:bg-sidebar-active hover:text-white',
-                  )}
-                >
-                  <item.icon size={19} className="shrink-0" strokeWidth={1.8} />
-                  {!collapsed && item.label}
-                </NavLink>
-              </li>
-            ))}
-          </ul>
+        <nav aria-label="Menu principal" className="flex-1 px-3 overflow-y-auto scroll-none">
+          <ul className="space-y-1">{nav.map((item) => <NavItem key={item.to} item={item} collapsed={collapsed} />)}</ul>
+          {!session.readOnly && <ul className="mt-3 pt-3 border-t border-sidebar-line"><NavItem item={RECORDS} collapsed={collapsed} /></ul>}
         </nav>
         <div className="p-3 border-t border-sidebar-line space-y-1">
           <AccountMenu collapsed={collapsed} />
@@ -190,15 +236,9 @@ const Shell = () => {
           </div>
         )}
 
-        <main ref={main} className="flex-1 overflow-y-auto scroll-thin scroll-pb-24 print:overflow-visible"><Outlet /></main>
+        <main ref={main} className="flex-1 overflow-y-auto scroll-thin scroll-pb-24 print:overflow-visible"><ReadOnly.Provider value={session.readOnly}><Outlet /></ReadOnly.Provider></main>
 
-        <nav aria-label="Menu principal" className="print:hidden lg:hidden shrink-0 grid grid-cols-5 bg-sidebar text-sidebar-ink pb-[env(safe-area-inset-bottom)]">
-          {NAV.map((item) => (
-            <NavLink key={item.to} to={item.to} className={({ isActive }) => cx('flex flex-col items-center justify-center gap-0.5 h-[58px] text-xs', isActive ? 'bg-sidebar-active text-white font-semibold' : '')}>
-              <item.icon size={20} strokeWidth={1.8} /> {item.label}
-            </NavLink>
-          ))}
-        </nav>
+        <MobileNav items={session.readOnly ? nav : [...nav, RECORDS]} />
       </div>
     </div>
   );

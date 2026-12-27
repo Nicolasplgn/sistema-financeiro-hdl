@@ -4,6 +4,10 @@ import { createPortal } from 'react-dom';
 import { NavLink } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from 'lucide-react';
 import { cx } from '../../utils/cx';
+import { useReadOnly } from './readOnly';
+
+/** O que está aqui dentro só aparece para quem pode mudar. */
+export const CanEdit = ({ children }) => (useReadOnly() ? null : children);
 
 // ---------------------------------------------------------------------------- estrutura da página
 
@@ -77,18 +81,24 @@ const buttonClass = (variant, size, className) => cx(
   BUTTON_VARIANTS[variant], BUTTON_SIZES[size], className,
 );
 
-export const Button = ({ variant = 'secondary', size = 'md', icon: Icon, loading = false, children, className = '', disabled, type = 'button', ...props }) => (
+/** `edits`: o botão muda alguma coisa, então some para quem só consulta. */
+const forEditors = (Component) => {
+  const Guarded = ({ edits = false, ...props }) => (useReadOnly() && edits ? null : <Component {...props} />);
+  return Guarded;
+};
+
+const BaseButton = ({ variant = 'secondary', size = 'md', icon: Icon, loading = false, children, className = '', disabled, type = 'button', ...props }) => (
   <button type={type} disabled={disabled || loading} className={buttonClass(variant, size, className)} {...props}>
     {loading ? <Loader2 size={16} className="animate-spin" /> : Icon && <Icon size={16} />}
     {children}
   </button>
 );
 
-export const ButtonLink = ({ to, variant = 'secondary', size = 'md', icon: Icon, children, className = '', ...props }) => (
+const BaseButtonLink = ({ to, variant = 'secondary', size = 'md', icon: Icon, children, className = '', ...props }) => (
   <NavLink to={to} className={buttonClass(variant, size, className)} {...props}>{Icon && <Icon size={16} />}{children}</NavLink>
 );
 
-export const IconButton = ({ icon: Icon, label, variant = 'ghost', size = 'md', className = '', ...props }) => (
+const BaseIconButton = ({ icon: Icon, label, variant = 'ghost', size = 'md', className = '', ...props }) => (
   <button
     type="button"
     aria-label={label}
@@ -105,12 +115,18 @@ export const IconButton = ({ icon: Icon, label, variant = 'ghost', size = 'md', 
   </button>
 );
 
+export const Button = forEditors(BaseButton);
+export const ButtonLink = forEditors(BaseButtonLink);
+export const IconButton = forEditors(BaseIconButton);
+
 // ---------------------------------------------------------------------------- etiquetas e estados
 
 const BADGE = { neutral: 'bg-surface-3 text-ink-2', pos: 'bg-pos-soft text-pos', neg: 'bg-neg-soft text-neg', warn: 'bg-warn-soft text-warn' };
 export const Badge = ({ tone = 'neutral', children, className = '' }) => (
   <span className={cx('inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-xs font-semibold whitespace-nowrap', BADGE[tone], className)}>{children}</span>
 );
+
+export const Loader = ({ size = 18 }) => <Loader2 size={size} className="animate-spin shrink-0" aria-hidden="true" />;
 
 export const Loading = ({ label = 'Carregando…', className = '' }) => (
   <div role="status" className={cx('flex items-center justify-center gap-3 py-24 text-ink-2', className)}>
@@ -318,9 +334,9 @@ export const Drawer = ({ open, onClose, title, description, children, footer }) 
 // ---------------------------------------------------------------------------- ajuda
 
 /** Legenda das células da planilha. */
-export const SheetLegend = ({ className = '' }) => (
+export const SheetLegend = ({ className = '' }) => (useReadOnly() ? null : (
   <div className={cx('flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-ink-2', className)}>
     <span className="inline-flex items-center gap-2"><span className="w-5 h-4 rounded-[3px] border border-cell-line bg-cell-input" /> você digita</span>
     <span className="inline-flex items-center gap-2"><span className="w-5 h-4 rounded-[3px] border border-line bg-surface-2" /> o sistema calcula</span>
   </div>
-);
+));

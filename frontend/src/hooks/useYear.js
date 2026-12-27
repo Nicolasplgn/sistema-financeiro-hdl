@@ -9,7 +9,7 @@ export const useYear = () => {
   const year = Number(params.get('ano')) || Number(sessionStorage.getItem(KEY)) || new Date().getFullYear();
   const setYear = useCallback((next) => {
     sessionStorage.setItem(KEY, String(next));
-    setParams((p) => { p.set('ano', String(next)); return p; }, { replace: true });
+    setParams((p) => { p.set('ano', String(next)); p.delete('p'); return p; }, { replace: true });
   }, [setParams]);
   return [year, setYear];
 };

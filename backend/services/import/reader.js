@@ -42,4 +42,10 @@ async function readFile(job, file, name, options) {
     try { return await turn; } finally { waiting--; }
 }
 
-module.exports = { readFile };
+/** O arquivo do pedido. O multer entrega o nome em latin1; os arquivos têm acento. */
+const fileOf = (req) => {
+    if (!req.file) throw new HttpError(400, 'Escolha um arquivo.');
+    return { buffer: req.file.buffer, name: Buffer.from(req.file.originalname, 'latin1').toString('utf8') };
+};
+
+module.exports = { readFile, fileOf };

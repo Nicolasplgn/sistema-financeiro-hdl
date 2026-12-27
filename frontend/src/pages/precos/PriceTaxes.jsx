@@ -9,7 +9,7 @@ const PriceTaxes = ({ result }) => {
   const { tributos: t, markup: m, parametros: p } = result;
   if (!t.devido) {
     return (
-      <Alert tone="info" action={<ButtonLink size="sm" to="/precos/canais">Completar canais e rateio</ButtonLink>}>
+      <Alert tone="info" action={<ButtonLink edits size="sm" to="/precos/canais">Completar canais e rateio</ButtonLink>}>
         O imposto da venda depende do preço, que ainda não foi calculado. Os créditos da compra já somam {brl(t.compra.total_com_icms)} por peça.
       </Alert>
     );

@@ -3,7 +3,8 @@ import React, { useState } from 'react';
 import { Archive, ArchiveRestore, ArrowLeftRight, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import http, { errorMessage } from '../../services/http';
-import { Alert, Button, Field, IconButton, Input, Modal, SheetLegend } from '../../components/ui';
+import { Alert, Button, CanEdit, Field, IconButton, Input, Modal, SheetLegend } from '../../components/ui';
+import { useReadOnly } from '../../components/ui/readOnly';
 import { CalcCell, NumberCell, SheetFrame, TextCell } from '../../components/ui/sheet';
 import { useConfirm } from '../../components/ui/useConfirm';
 import { brl, money, toInput, toNumber } from '../../utils/format';
@@ -66,6 +67,7 @@ const NewBankRow = ({ companyId, onDone }) => {
 };
 
 const BancosPage = () => {
+  const readOnly = useReadOnly();
   const { companyId, banks, refresh } = useCaixa();
   const [open, setOpen] = useState(null);
   const [confirm, confirmDialog] = useConfirm();
@@ -78,8 +80,8 @@ const BancosPage = () => {
     <div className="space-y-5">
       {confirmDialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-ink-2 max-w-[80ch]">Informe quanto havia em cada banco em um dia. Daí em diante, o saldo anda sozinho com o que você paga e recebe. Se já pagou contas hoje e vai marcá-las aqui, use o saldo de antes delas.</p>
-        {active.length > 1 && <Button icon={ArrowLeftRight} onClick={() => setOpen({ kind: 'transferir' })}>Transferir entre bancos</Button>}
+        <p className="text-ink-2 max-w-[80ch]">{readOnly ? (banks.length === 0 ? 'Nenhum banco cadastrado ainda.' : 'O saldo de cada banco, atualizado com o que foi pago e recebido.') : 'Informe quanto havia em cada banco em um dia. Daí em diante, o saldo anda sozinho com o que você paga e recebe. Se já pagou contas hoje e vai marcá-las aqui, use o saldo de antes delas.'}</p>
+        {active.length > 1 && <Button edits icon={ArrowLeftRight} onClick={() => setOpen({ kind: 'transferir' })}>Transferir entre bancos</Button>}
       </div>
       <div className="space-y-3">
         <SheetLegend />
@@ -91,18 +93,18 @@ const BancosPage = () => {
                 <tr key={b.id} className={b.is_active ? '' : 'opacity-60'}>
                   <TextCell required value={b.name} label={`Nome de ${b.name}`} onCommit={(name) => save(b, { name })} />
                   <NumberCell value={b.opening_balance} label={`Saldo inicial de ${b.name}`} onCommit={(opening_balance) => save(b, { opening_balance })} />
-                  <td className="input"><input type="date" max={today()} className="sheet-input" aria-label={`Dia do saldo inicial de ${b.name}`} defaultValue={b.opening_date} key={b.opening_date} onBlur={(e) => { if (e.target.value && e.target.value !== b.opening_date) save(b, { opening_date: e.target.value }); }} /></td>
+                  <td className="input"><input type="date" max={today()} disabled={readOnly} className="sheet-input" aria-label={`Dia do saldo inicial de ${b.name}`} defaultValue={b.opening_date} key={b.opening_date} onBlur={(e) => { if (e.target.value && e.target.value !== b.opening_date) save(b, { opening_date: e.target.value }); }} /></td>
                   <CalcCell value={b.saldo} strong className={b.saldo < 0 ? '!text-neg' : ''} />
                   <td className="cell !px-2">
                     <span className="flex items-center justify-end gap-1">
-                      {b.is_active ? <Button size="sm" onClick={() => setOpen({ kind: 'acertar', bank: b })}>Acertar saldo</Button> : <span className="text-sm text-ink-2">Arquivado</span>}
-                      <IconButton size="sm" icon={b.is_active ? Archive : ArchiveRestore} label={b.is_active ? `Arquivar ${b.name}` : `Voltar a usar ${b.name}`} onClick={() => save(b, { is_active: !b.is_active })} />
-                      {b.movimentos === 0 && <IconButton size="sm" variant="danger" icon={Trash2} label={`Excluir ${b.name}`} onClick={() => remove(b)} />}
+                      {b.is_active ? <Button edits size="sm" onClick={() => setOpen({ kind: 'acertar', bank: b })}>Acertar saldo</Button> : <span className="text-sm text-ink-2">Arquivado</span>}
+                      <IconButton edits size="sm" icon={b.is_active ? Archive : ArchiveRestore} label={b.is_active ? `Arquivar ${b.name}` : `Voltar a usar ${b.name}`} onClick={() => save(b, { is_active: !b.is_active })} />
+                      {b.movimentos === 0 && <IconButton edits size="sm" variant="danger" icon={Trash2} label={`Excluir ${b.name}`} onClick={() => remove(b)} />}
                     </span>
                   </td>
                 </tr>
               ))}
-              <NewBankRow companyId={companyId} onDone={refresh} />
+              <CanEdit><NewBankRow companyId={companyId} onDone={refresh} /></CanEdit>
               {banks.length > 1 && <tr className="total"><td className="cell">Total</td><td className="cell" /><td className="cell" /><td className="cell text-right num">{brl(banks.reduce((a, b) => a + Math.round(b.saldo * 100), 0) / 100)}</td><td className="cell" /></tr>}
             </tbody>
           </table>

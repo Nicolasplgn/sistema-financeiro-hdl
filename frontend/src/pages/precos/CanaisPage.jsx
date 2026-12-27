@@ -4,7 +4,8 @@ import React, { useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { EllipsisVertical, Pencil, Plus, Trash2 } from 'lucide-react';
 import http from '../../services/http';
-import { Alert, Button, EmptyState, Field, Input, Modal, Section, SheetLegend, Toggle } from '../../components/ui';
+import { Alert, Button, CanEdit, EmptyState, Field, Input, Modal, Section, SheetLegend, Toggle } from '../../components/ui';
+import { useReadOnly } from '../../components/ui/readOnly';
 import Menu, { MenuItem } from '../../components/ui/Menu';
 import { useConfirm } from '../../components/ui/useConfirm';
 import { CalcCell, NumberCell, SheetFrame } from '../../components/ui/sheet';
@@ -66,6 +67,7 @@ const NameModal = ({ open, title, description, label, placeholder, initial = '',
 };
 
 const CanaisPage = () => {
+  const readOnly = useReadOnly();
   const ctx = useOutletContext();
   const { painel, savePainel, run, companyId } = ctx;
   const [confirm, confirmDialog] = useConfirm();
@@ -102,9 +104,9 @@ const CanaisPage = () => {
         onSave={saveName}
       />
 
-      <Section title="Canais de venda" description="Uma coluna por canal. Tudo o que muda aqui é gravado na hora e recalcula os preços." actions={<><SheetLegend /><Button icon={Plus} size="sm" onClick={() => setEditing('novo')}>Novo canal</Button></>}>
+      <Section title="Canais de venda" description={readOnly ? 'Uma coluna por canal.' : 'Uma coluna por canal. Tudo o que muda aqui é gravado na hora e recalcula os preços.'} actions={<><SheetLegend /><Button edits icon={Plus} size="sm" onClick={() => setEditing('novo')}>Novo canal</Button></>}>
         {canais.length === 0 ? (
-          <EmptyState title="Nenhum canal ainda" description="Crie um para cada jeito de vender: online, B2B dentro do estado, B2B fora, exportação." action={<Button variant="primary" onClick={() => setEditing('novo')}>Criar o primeiro canal</Button>} />
+          <EmptyState title="Nenhum canal ainda" description="Crie um para cada jeito de vender: online, B2B dentro do estado, B2B fora, exportação." action={<Button edits variant="primary" onClick={() => setEditing('novo')}>Criar o primeiro canal</Button>} />
         ) : (
           <SheetFrame>
             <table className="sheet" style={{ minWidth: 380 + canais.length * 150 }}>
@@ -115,14 +117,14 @@ const CanaisPage = () => {
                     <th key={c.id} className="!pr-1 min-w-[150px]">
                       <span className="flex items-center justify-end gap-0.5">
                         <span className="text-ink !whitespace-normal text-right">{channelLabel(c)}</span>
-                        <Menu align="right" className="!min-w-[180px] font-normal" trigger={({ toggle, props }) => <button type="button" onClick={toggle} aria-label={`Opções de ${channelLabel(c)}`} className="w-7 h-7 rounded-[5px] inline-flex items-center justify-center hover:bg-surface-3" {...props}><EllipsisVertical size={15} /></button>}>
+                        <CanEdit><Menu align="right" className="!min-w-[180px] font-normal" trigger={({ toggle, props }) => <button type="button" onClick={toggle} aria-label={`Opções de ${channelLabel(c)}`} className="w-7 h-7 rounded-[5px] inline-flex items-center justify-center hover:bg-surface-3" {...props}><EllipsisVertical size={15} /></button>}>
                           {(close) => (
                             <>
                               <MenuItem icon={Pencil} onClick={() => { close(); setEditing(c); }}>Trocar o nome</MenuItem>
                               <MenuItem icon={Trash2} onClick={() => { close(); removeChannel(c); }}>Excluir canal</MenuItem>
                             </>
                           )}
-                        </Menu>
+                        </Menu></CanEdit>
                       </span>
                     </th>
                   ))}
@@ -172,7 +174,7 @@ const CanaisPage = () => {
       <Section
         title="Rateio por modelo"
         description="Quanto da meta de cada canal vem de cada modelo. O modelo que vende mais paga uma parte maior da estrutura."
-        actions={<Toggle checked={rateioTotal} onChange={(v) => savePainel({ parametros: { rateio_total: v } }, v ? 'Rateio total ligado: cada modelo é calculado como se vendesse a meta inteira.' : 'Rateio total desligado.')} label="Rateio total" description="Calcula cada modelo como se ele vendesse a meta inteira" />}
+        actions={<Toggle disabled={readOnly} checked={rateioTotal} onChange={(v) => savePainel({ parametros: { rateio_total: v } }, v ? 'Rateio total ligado: cada modelo é calculado como se vendesse a meta inteira.' : 'Rateio total desligado.')} label="Rateio total" description="Calcula cada modelo como se ele vendesse a meta inteira" />}
       >
         {produtos.length === 0 ? <Alert>Nenhum modelo cadastrado. Crie os modelos em Fichas técnicas.</Alert> : (
           <SheetFrame>
