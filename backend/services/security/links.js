@@ -16,10 +16,13 @@ const digest = (token) => crypto.createHash('sha256').update(String(token ?? '')
 const gone = () => new HttpError(410, 'Este link não vale mais. Peça um novo a quem te deu o acesso.');
 
 function createLinks(pool) {
+    /** Anula os links da pessoa. Chamar ANTES de trocar a senha ou desativar: um link antigo não pode desfazer a troca. */
+    const revoke = (userId, conn = pool) => conn.execute('DELETE FROM access_links WHERE user_id = ?', [userId]);
+
     /** Um link novo anula os anteriores da mesma pessoa. */
     async function create(userId, purpose, createdBy, conn = pool) {
         const token = crypto.randomBytes(32).toString('base64url');
-        await conn.execute('DELETE FROM access_links WHERE user_id = ?', [userId]);
+        await revoke(userId, conn);
         await conn.execute(
             'INSERT INTO access_links (user_id, token_hash, purpose, expires_at, created_by) VALUES (?, ?, ?, NOW() + INTERVAL ? HOUR, ?)',
             [userId, digest(token), purpose, VALID_HOURS[purpose], createdBy],
@@ -62,7 +65,7 @@ function createLinks(pool) {
     /** Senha que ninguém conhece, para quem ainda vai criar a sua pelo link. */
     const unusablePassword = () => passwords.hash(crypto.randomBytes(32).toString('base64url'));
 
-    return { create, read, use, unusablePassword };
+    return { create, read, use, revoke, unusablePassword };
 }
 
 module.exports = { createLinks };

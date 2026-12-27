@@ -17,6 +17,7 @@ require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 const { createPool } = require('./server');
 const passwords = require('./services/security/passwords');
 const createAudit = require('./services/audit');
+const { createLinks } = require('./services/security/links');
 
 async function findUser(pool, email) {
     const [rows] = email
@@ -57,6 +58,7 @@ async function main() {
         const user = await findUser(pool, process.argv[2]?.trim().toLowerCase());
         console.log(`Trocar a senha de ${user.full_name} (${user.email}). Para desistir, Ctrl+C.`);
         const hash = await passwords.hash(await askNewPassword());
+        await createLinks(pool).revoke(user.id);
         await pool.execute('UPDATE users SET password_hash = ? WHERE id = ?', [hash, user.id]);
         await createAudit(pool)(user, 'SENHA_ALTERADA', 'Senha trocada pelo terminal do servidor.');
         console.log(`Pronto. Entre com ${user.email} e a senha nova.`);

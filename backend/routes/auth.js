@@ -73,6 +73,7 @@ function createAuthRouter({ pool, auth, access, logAction }) {
         if (!await passwords.verify(req.body.current, user.password_hash)) throw new HttpError(400, 'A senha atual não confere.');
         passwords.assertStrong(req.body.next);
         user.password_hash = await passwords.hash(req.body.next);
+        await links.revoke(user.id);
         await pool.execute('UPDATE users SET password_hash = ? WHERE id = ?', [user.password_hash, user.id]);
         await logAction(req.user, 'SENHA_ALTERADA', 'Trocou a própria senha.', placeOf(req.user));
         // Os outros logins desta conta caem; este continua com um token novo.
@@ -146,6 +147,7 @@ function createAuthRouter({ pool, auth, access, logAction }) {
         if (user.office_id && !['ADMIN', 'MANAGER'].includes(role)) throw new HttpError(400, 'Quem é da equipe de um escritório só pode ser administrador ou equipe dele.');
         let hash = user.password_hash;
         if (req.body.password) { passwords.assertStrong(req.body.password); hash = await passwords.hash(req.body.password); }
+        if (req.body.password || !active) await links.revoke(user.id);
         await pool.execute(
             'UPDATE users SET full_name = ?, role = ?, max_companies = ?, company_id = ?, is_active = ?, password_hash = ? WHERE id = ?',
             [text(req.body.full_name, 150) || user.full_name, role, readLimit(req.body.max_companies, user.max_companies ?? 1), companyId, active ? 1 : 0, hash, user.id],
@@ -161,7 +163,7 @@ function createAuthRouter({ pool, auth, access, logAction }) {
         // As empresas da pessoa não somem: passam para o administrador que excluiu.
         const [moved] = await pool.execute('UPDATE companies SET owner_id = ? WHERE owner_id = ?', [req.user.id, user.id]);
         await pool.execute('UPDATE company_groups SET owner_id = ? WHERE owner_id = ?', [req.user.id, user.id]);
-        await pool.execute('DELETE FROM access_links WHERE user_id = ?', [user.id]);
+        await links.revoke(user.id);
         await pool.execute('DELETE FROM users WHERE id = ?', [user.id]);
         await logAction(req.user, 'USUARIO_EXCLUIDO', `Usuário ${user.full_name} excluído; ${moved.affectedRows} empresa(s) transferida(s).`);
         res.json({ success: true, empresas_transferidas: moved.affectedRows });

@@ -17,6 +17,21 @@ const SKIP = /^(INSTRUC|EXEMPLO|LEIA|LISTAS?$)/;
 const NUMERIC = new Set(['valor', 'percentual', 'quantidade']);
 
 const key = (v) => fold(v).replace(/[^A-Z0-9]+/g, ' ').trim();
+/**
+ * Itens de `list` cuja chave é `wanted`. O índice é montado uma vez por lista: comparar cada
+ * linha com cada cadastro prenderia o servidor, para todo mundo, com poucos milhares de cada.
+ */
+const indexes = new WeakMap();
+function lookup(list, name, keysOf, wanted) {
+    if (!indexes.has(list)) indexes.set(list, new Map());
+    const byName = indexes.get(list);
+    if (!byName.has(name)) {
+        const at = new Map();
+        for (const item of list) for (const k of new Set([keysOf(item)].flat())) { if (at.has(k)) at.get(k).push(item); else at.set(k, [item]); }
+        byName.set(name, at);
+    }
+    return byName.get(name).get(wanted) ?? [];
+}
 const titleKey = (v) => key(String(v ?? '').replace(/\*/g, ''));
 const brDay = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
 
@@ -54,7 +69,7 @@ function readCell(raw, column, choices) {
         return day ? { value: day } : { error: `${column.title}: "${s.slice(0, 40)}" não é uma data. Escreva como 05/01/2026.` };
     }
     if (column.type === 'escolha') {
-        const found = choices.find((c) => key(c.label) === key(s) || key(c.value) === key(s));
+        const [found] = lookup(choices, 'escolha', (c) => [key(c.label), key(c.value)], key(s));
         return found ? { value: found.value } : { error: `${column.title}: "${s.slice(0, 60)}" não está na lista.` };
     }
     if (column.type === 'cnpj') {
@@ -197,4 +212,4 @@ async function apply(kind, planned, ctx) {
     return { novos, mudados };
 }
 
-module.exports = { plan, preview, apply, parseDay, readCell, key, CODE };
+module.exports = { plan, preview, apply, parseDay, readCell, lookup, key, CODE };

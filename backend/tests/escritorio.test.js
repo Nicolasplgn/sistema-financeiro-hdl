@@ -11,6 +11,8 @@ const { cnpjKey, isCnpj, findCnpj } = require('../lib/cnpj');
 const { createAuth } = require('../middleware/auth');
 const createAudit = require('../services/audit');
 const createRegistryRouter = require('../routes/registry');
+const { createAuthRouter } = require('../routes/auth');
+const passwords = require('../services/security/passwords');
 
 // Dois escritórios (1 e 2), uma empresa sem escritório e as pessoas de cada um.
 const COMPANIES = [
@@ -202,4 +204,50 @@ test('histórico: o escritório não vê o que as pessoas dele fazem em empresas
     const alone = await read(client);
     assert.match(alone.sql, /WHERE user_id = \? ORDER/);
     assert.deepEqual(alone.values, [7]);
+});
+
+/** Chama uma rota direto, sem servidor: devolve o que ela responderia. */
+const callRoute = (router, method, path, req) => new Promise((resolve, reject) => {
+    const layer = router.stack.find((l) => l.route?.path === path && l.route.methods[method]);
+    layer.route.stack[0].handle({ params: {}, query: {}, body: {}, ...req }, { json: resolve }, reject);
+});
+
+test('empresa que sai do escritório não vira de quem a cadastrou por ele', async () => {
+    const move = async (company, officeId, clientId) => {
+        let saved;
+        const pool = { query: async (sql, values) => {
+            if (/^UPDATE companies SET/.test(sql)) [saved] = values;
+            if (/FROM offices WHERE id/.test(sql)) return [[{ id: officeId }]];
+            // Só é cliente quem está ligado a esta empresa e não é da equipe.
+            if (/FROM users WHERE id = \? AND company_id = \? AND office_id IS NULL/.test(sql)) return [values[0] === clientId && values[1] === company.id ? [{ id: clientId }] : []];
+            return [[]];
+        } };
+        const router = createRegistryRouter({ pool, access: { assertManage: async () => company }, logAction: async () => {} });
+        await callRoute(router, 'put', '/companies/:id', { user: P.dono, params: { id: company.id }, body: { name: company.name, tax_regime: 'SIMPLES', office_id: officeId } });
+        return saved;
+    };
+    const company = { id: 12, name: 'Cliente B', tax_regime: 'SIMPLES', office_id: 1, owner_id: 51 };
+    assert.equal((await move(company, null)).owner_id, P.dono.id, 'sem escritório, fica com o administrador do sistema');
+    assert.equal((await move(company, 2)).owner_id, null, 'no escritório novo, não leva o dono do antigo');
+    assert.equal((await move({ ...company, owner_id: 80 }, null, 80)).owner_id, 80, 'o próprio cliente continua dono');
+    assert.equal(Object.hasOwn(await move({ ...company, office_id: null }, 1), 'owner_id'), false, 'entrar num escritório não mexe no dono');
+    assert.equal(Object.hasOwn(await move(company, 1), 'owner_id'), false, 'mudar só o cadastro não mexe no dono');
+});
+
+test('trocar a senha ou desativar o acesso anula o link que estava solto', async () => {
+    const before = await passwords.hash('senha-antiga');
+    const asked = [];
+    const pool = { execute: async (sql, values) => {
+        asked.push(sql.trim().split(' SET ')[0].split(' WHERE ')[0]);
+        return [/^SELECT \* FROM users/.test(sql) ? [{ id: 80, full_name: 'Cliente', role: 'CLIENT', company_id: null, is_active: 1, password_hash: before, values }] : /COUNT/.test(sql) ? [{ total: 5 }] : { affectedRows: 1 }];
+    } };
+    pool.query = pool.execute;
+    const router = createAuthRouter({ pool, auth: { sign: () => 'token' }, access: { assertAdmin: () => {}, assertCompany: async () => {} }, logAction: async () => {} });
+    const changes = async (method, path, req) => { asked.length = 0; await callRoute(router, method, path, req); return asked.filter((s) => !s.startsWith('SELECT')); };
+    const both = ['DELETE FROM access_links', 'UPDATE users'];
+    assert.deepEqual(await changes('post', '/auth/change-password', { user: { id: 80, role: 'CLIENT' }, body: { current: 'senha-antiga', next: 'outra-senha-boa' } }), both);
+    const edit = (body) => changes('put', '/admin/users/:id', { user: P.dono, params: { id: 80 }, body });
+    assert.deepEqual(await edit({ password: 'outra-senha-boa' }), both);
+    assert.deepEqual(await edit({ is_active: false }), both);
+    assert.deepEqual(await edit({ full_name: 'Outro nome' }), ['UPDATE users'], 'mudar só o nome não derruba o convite');
 });
